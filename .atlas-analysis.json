@@ -1,0 +1,241 @@
+{
+  "projectType": "saas",
+  "projectName": "Ubicloud",
+  "projectDescription": "Open source alternative to AWS providing IaaS cloud features on bare metal",
+  "theme": "aspen",
+  "primaryColor": "#6366f1",
+  "lightColor": "#818cf8",
+  "darkColor": "#4f46e5",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "installation"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/architecture",
+              "concepts/control-plane",
+              "concepts/projects",
+              "concepts/locations"
+            ]
+          },
+          {
+            "group": "Compute",
+            "pages": [
+              "compute/virtual-machines",
+              "compute/kubernetes",
+              "compute/ssh-keys"
+            ]
+          },
+          {
+            "group": "Networking",
+            "pages": [
+              "networking/private-subnets",
+              "networking/firewalls",
+              "networking/load-balancers",
+              "networking/ipv4-ipv6"
+            ]
+          },
+          {
+            "group": "Storage",
+            "pages": [
+              "storage/block-storage",
+              "storage/encryption"
+            ]
+          },
+          {
+            "group": "Databases",
+            "pages": [
+              "databases/managed-postgres",
+              "databases/backups",
+              "databases/read-replicas"
+            ]
+          },
+          {
+            "group": "AI & ML",
+            "pages": [
+              "ai/inference-endpoints",
+              "ai/api-keys"
+            ]
+          },
+          {
+            "group": "GitHub Integration",
+            "pages": [
+              "github/actions-runners",
+              "github/cache-management"
+            ]
+          },
+          {
+            "group": "Access Control",
+            "pages": [
+              "access-control/abac",
+              "access-control/api-keys",
+              "access-control/permissions"
+            ]
+          },
+          {
+            "group": "Self-Hosting",
+            "pages": [
+              "self-hosting/overview",
+              "self-hosting/cloudify-servers",
+              "self-hosting/providers"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/development-setup",
+              "guides/docker-deployment",
+              "guides/metrics-monitoring"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "CLI Reference",
+        "groups": [
+          {
+            "group": "Overview",
+            "pages": [
+              "cli/overview",
+              "cli/installation",
+              "cli/authentication"
+            ]
+          },
+          {
+            "group": "Commands",
+            "pages": [
+              "cli/vm",
+              "cli/postgres",
+              "cli/kubernetes",
+              "cli/firewall",
+              "cli/load-balancer",
+              "cli/private-subnet",
+              "cli/ssh-key",
+              "cli/ai",
+              "cli/github"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Getting Started",
+            "pages": [
+              "api/overview",
+              "api/authentication",
+              "api/errors"
+            ]
+          },
+          {
+            "group": "Projects",
+            "pages": [
+              "api/projects/list",
+              "api/projects/create",
+              "api/projects/get",
+              "api/projects/delete"
+            ]
+          },
+          {
+            "group": "Virtual Machines",
+            "pages": [
+              "api/vm/list",
+              "api/vm/create",
+              "api/vm/get",
+              "api/vm/delete",
+              "api/vm/resize"
+            ]
+          },
+          {
+            "group": "Postgres",
+            "pages": [
+              "api/postgres/list",
+              "api/postgres/create",
+              "api/postgres/get",
+              "api/postgres/delete",
+              "api/postgres/firewall-rules",
+              "api/postgres/backups"
+            ]
+          },
+          {
+            "group": "Kubernetes",
+            "pages": [
+              "api/kubernetes/list",
+              "api/kubernetes/create",
+              "api/kubernetes/get",
+              "api/kubernetes/delete",
+              "api/kubernetes/kubeconfig"
+            ]
+          },
+          {
+            "group": "Networking",
+            "pages": [
+              "api/networking/firewalls",
+              "api/networking/load-balancers",
+              "api/networking/private-subnets"
+            ]
+          },
+          {
+            "group": "AI Inference",
+            "pages": [
+              "api/ai/api-keys",
+              "api/ai/endpoints"
+            ]
+          },
+          {
+            "group": "GitHub",
+            "pages": [
+              "api/github/installations",
+              "api/github/repositories",
+              "api/github/cache"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Elastic Compute with Cloud Hypervisor VMs",
+    "Managed PostgreSQL with backups and replicas",
+    "Kubernetes clusters",
+    "AI inference endpoints",
+    "GitHub Actions runners",
+    "Block storage with SPDK",
+    "Private networking with IPsec",
+    "Firewalls and load balancers",
+    "Attribute-based access control (ABAC)",
+    "Self-hostable on bare metal"
+  ],
+  "publicApiSurface": [
+    "POST /project - Create project",
+    "GET /project/{id} - Get project",
+    "POST /project/{id}/location/{location}/vm - Create VM",
+    "GET /project/{id}/location/{location}/vm/{vm} - Get VM details",
+    "POST /project/{id}/location/{location}/postgres - Create Postgres database",
+    "GET /project/{id}/location/{location}/postgres/{db} - Get database",
+    "POST /project/{id}/location/{location}/kubernetes-cluster - Create K8s cluster",
+    "POST /project/{id}/location/{location}/firewall - Create firewall",
+    "POST /project/{id}/location/{location}/load-balancer - Create load balancer",
+    "POST /project/{id}/location/{location}/private-subnet - Create private subnet",
+    "POST /project/{id}/inference-api-key - Create inference API key",
+    "GET /project/{id}/github - List GitHub installations",
+    "ubi vm create - CLI: Create virtual machine",
+    "ubi pg create - CLI: Create Postgres database",
+    "ubi kc create - CLI: Create Kubernetes cluster",
+    "ubi fw create - CLI: Create firewall",
+    "ubi lb create - CLI: Create load balancer",
+    "ubi ai create - CLI: Create AI endpoint",
+    "ubi gh list - CLI: List GitHub runners"
+  ]
+}
