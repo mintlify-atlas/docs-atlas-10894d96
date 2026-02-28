@@ -1,0 +1,80 @@
+---
+title: "PostgreSQL Backup Operations"
+api: "GET /project/{project_id}/location/{location}/postgres/{postgres_database_reference}/backup"
+description: "List backups for a specific PostgreSQL database"
+---
+
+## Path Parameters
+
+<ParamField path="project_id" type="string" required>
+  ID of the project
+  
+  **Pattern:** `^pj[0-9a-hj-km-np-tv-z]{24}$`
+  
+  **Example:** `pjkkmx0f2vke4h36nk9cm8v8q0`
+</ParamField>
+
+<ParamField path="location" type="string" required>
+  The Ubicloud location/region
+  
+  **Example:** `eu-central-h1`
+</ParamField>
+
+<ParamField path="postgres_database_reference" type="string" required>
+  Postgres database ID or name
+  
+  **Example (ID):** `pgn30gjk1d1e2jj34v9x0dq4rp`
+  
+  **Example (name):** `postgres-database-name`
+</ParamField>
+
+## Response
+
+<ResponseField name="count" type="integer" required>
+  Total number of backups
+</ResponseField>
+
+<ResponseField name="items" type="array" required>
+  Array of backup objects
+  
+  <Expandable title="PostgresBackup">
+    <ResponseField name="key" type="string" required>
+      Backup key/identifier
+    </ResponseField>
+    
+    <ResponseField name="last_modified" type="string" required>
+      Last modified timestamp of the backup
+      
+      **Format:** date-time
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<RequestExample>
+```bash cURL
+curl -X GET "https://api.ubicloud.com/project/{project_id}/location/eu-central-h1/postgres/my-postgres-db/backup" \
+  -H "Authorization: Bearer $API_KEY"
+```
+</RequestExample>
+
+<ResponseExample>
+```json 200
+{
+  "count": 3,
+  "items": [
+    {
+      "key": "backup_2024-01-15_10-30-00",
+      "last_modified": "2024-01-15T10:30:00Z"
+    },
+    {
+      "key": "backup_2024-01-14_10-30-00",
+      "last_modified": "2024-01-14T10:30:00Z"
+    },
+    {
+      "key": "backup_2024-01-13_10-30-00",
+      "last_modified": "2024-01-13T10:30:00Z"
+    }
+  ]
+}
+```
+</ResponseExample>

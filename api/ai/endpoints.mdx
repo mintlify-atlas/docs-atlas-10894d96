@@ -1,0 +1,61 @@
+---
+title: "AI Inference Endpoint Operations"
+description: "Manage AI inference endpoints"
+---
+
+<Note>
+AI inference endpoints are managed through the inference API key management system. Create an inference API key to access AI inference endpoints.
+</Note>
+
+## Overview
+
+To use AI inference endpoints:
+
+1. Create an inference API key using the [Create Inference API Key](/api/ai/api-keys#create-inference-api-key) endpoint
+2. Use the generated API key to authenticate requests to the inference endpoints
+3. Access various AI models through the inference API
+
+## Authentication
+
+Use your inference API key in the `Authorization` header:
+
+```bash
+Authorization: Bearer YOUR_INFERENCE_API_KEY
+```
+
+## Example Usage
+
+<CodeGroup>
+```bash Create API Key
+# Step 1: Create an inference API key
+curl -X POST "https://api.ubicloud.com/project/{project_id}/inference-api-key" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+```bash Use Inference API
+# Step 2: Use the inference API key for AI model requests
+curl -X POST "https://inference.ubicloud.com/v1/chat/completions" \
+  -H "Authorization: Bearer YOUR_INFERENCE_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "llama-3-70b",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Hello, how are you?"
+      }
+    ]
+  }'
+```
+</CodeGroup>
+
+## Managing API Keys
+
+See the [Inference API Key Management](/api/ai/api-keys) page for full details on:
+
+- Listing all API keys
+- Creating new API keys
+- Getting API key details
+- Deleting API keys

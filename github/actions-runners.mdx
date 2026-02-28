@@ -1,0 +1,517 @@
+---
+title: 'GitHub Actions Runners'
+description: 'Self-hosted GitHub Actions runners on Ubicloud infrastructure'
+---
+
+## Overview
+
+Ubicloud provides ephemeral self-hosted GitHub Actions runners that integrate directly with your repositories. Runners are automatically provisioned when jobs are queued and destroyed after completion, providing a secure and cost-effective alternative to GitHub-hosted runners.
+
+## Architecture
+
+Each runner consists of:
+
+- **VM Instance**: Dedicated virtual machine with the GitHub Actions runner software
+- **Private Subnet**: Isolated network with SSH-only firewall
+- **Runner Service**: Systemd service that executes workflow jobs
+- **Telemetry Collection**: Logs and metrics for debugging and billing
+
+## Runner Labels
+
+Runners are provisioned based on the requested label in your workflow:
+
+```yaml
+jobs:
+  build:
+    runs-on: ubicloud-standard-4  # 4 vCPUs, 16 GB RAM
+```
+
+Each label maps to specific VM configurations:
+
+```ruby
+label_data = Github.runner_labels["ubicloud-standard-4"]
+# Returns:
+# {
+#   "vm_size" => "standard-4",
+#   "vcpus" => 4,
+#   "arch" => "x64",
+#   "boot_image" => "github-ubuntu-2204",
+#   "storage_size_gib" => 50,
+#   "family" => "standard"
+# }
+```
+
+## Creating Runners
+
+### Assembly
+
+Runners are created when GitHub sends a webhook for a queued job:
+
+```ruby
+runner = Prog::Github::GithubRunnerNexus.assemble(
+  installation,
+  repository_name: "org/repo",
+  label: "ubicloud-standard-4",
+  actual_label: "custom-label",  # Optional: for custom labels
+  default_branch: "main"           # Optional: repository default branch
+)
+```
+
+### VM Selection Strategy
+
+The runner nexus tries multiple sources to find a VM:
+
+<Steps>
+  <Step title="Check VM Pool">
+    Look for pre-warmed VMs in the pool matching the label's specifications
+  </Step>
+  <Step title="Provision New VM">
+    If no pool VM is available, create a new VM with the required specs
+  </Step>
+  <Step title="Handle Spillover">
+    If utilization is high and wait time exceeds threshold, provision on AWS
+  </Step>
+</Steps>
+
+```ruby
+def pick_vm
+  skip_pool = project.get_ff_skip_runner_pool || github_runner.spill_over_set?
+
+  vm_size = if installation.premium_runner_enabled? || installation.free_runner_upgrade?
+    "premium-#{label_data["vcpus"]}"
+  else
+    label_data["vm_size"]
+  end
+  
+  pool = unless skip_pool
+    VmPool.where(
+      vm_size: vm_size,
+      boot_image: label_data["boot_image"],
+      location_id: Location::GITHUB_RUNNERS_ID,
+      storage_size_gib: label_data["storage_size_gib"],
+      storage_encrypted: true,
+      arch: label_data["arch"]
+    ).first
+  end
+
+  picked_vm = pool&.pick_vm || provision_new_vm
+end
+```
+
+## Runner Lifecycle
+
+Runners progress through these states:
+
+### 1. Start
+
+```ruby
+label def start
+  unless project.active?
+    github_runner.destroy
+    pop "Could not provision a runner for inactive project"
+  end
+  
+  hop_wait_concurrency_limit unless quota_available?
+  hop_apply_custom_label_quota if github_runner.custom_label
+  hop_allocate_vm
+end
+```
+
+Checks:
+- Project is active
+- vCPU quota is available
+- Custom label concurrency limits
+
+### 2. Wait Concurrency Limit
+
+```ruby
+label def wait_concurrency_limit
+  if quota_available?
+    hop_allocate_vm
+  end
+
+  # Check host utilization
+  family_utilization = VmHost.where(allocation_state: "accepting", arch: label_data["arch"])
+    .select_group(:family)
+    .select_append { round(sum(:used_cores) * 100.0 / sum(:total_cores), 2).cast(:float).as(:utilization) }
+    .to_hash(:family, :utilization)
+
+  std_util = family_utilization.fetch("standard", 100)
+  prem_util = family_utilization.fetch("premium", 100)
+
+  is_high_util = if x64? && label_data["family"] == "standard" && installation.premium_runner_enabled?
+    prem_util > 75 && std_util > 80
+  else
+    family_utilization.fetch(label_data["family"], 0) > 80
+  end
+
+  if is_high_util
+    # Consider spillover to AWS
+    should_spill_over = support_alien? &&
+      project.get_ff_spill_to_alien_runners &&
+      Time.now - github_runner.created_at > Config.github_runner_aws_spill_threshold_seconds
+
+    if should_spill_over
+      github_runner.incr_spill_over
+      hop_allocate_vm
+    end
+  end
+
+  nap rand(5..15)
+end
+```
+
+<Info>
+When utilization exceeds 80%, runners wait with exponential backoff. High-utilization periods may trigger spillover to AWS Bare Metal instances.
+</Info>
+
+### 3. Allocate VM
+
+```ruby
+label def allocate_vm
+  picked_vm = pick_vm
+  github_runner.update(vm_id: picked_vm.id, allocated_at: Time.now)
+  picked_vm.update(name: github_runner.ubid.to_s)
+  
+  github_runner.log_duration("runner_allocated", github_runner.allocated_at - github_runner.created_at)
+  hop_wait_vm
+end
+```
+
+### 4. Setup Environment
+
+```ruby
+label def setup_environment
+  command = [NetSsh.command(<<~COMMAND, setup_info: setup_info.to_json, runtime_token: vm.runtime_token, base_url: Config.base_url)]
+    set -ueo pipefail
+    echo "image version: $ImageVersion"
+    
+    # Add sudo access
+    sudo usermod -a -G sudo,adm runneradmin
+
+    # Create setup info for GitHub UI
+    jq '. += [':setup_info']' /imagegeneration/imagedata.json | \
+      sudo -u runner tee /home/runner/actions-runner/.setup_info > /dev/null
+
+    # Configure runtime token for cache API
+    echo "UBICLOUD_RUNTIME_TOKEN=":runtime_token"
+    UBICLOUD_CACHE_URL=":base_url"/runtime/github/" | sudo tee -a /etc/environment > /dev/null
+  COMMAND
+
+  if installation.cache_enabled
+    command << NetSsh.command(<<~COMMAND, private_ipv4: vm.private_ipv4)
+      echo "CUSTOM_ACTIONS_CACHE_URL=http://:private_ipv4:51123/random_token/" | sudo tee -a /etc/environment > /dev/null
+    COMMAND
+  end
+
+  vm.sshable.cmd("bash", stdin: NetSsh.combine(*command, joiner: "").gsub(/^(\s*# .*)?\n/, ""))
+  hop_register_runner
+end
+```
+
+The setup:
+- Grants `runneradmin` sudo access
+- Configures environment variables for runtime API
+- Enables cache proxy if configured
+- Sets up GPU deprecation warnings if applicable
+
+### 5. Register Runner
+
+```ruby
+label def register_runner
+  # Use JIT config for security
+  data = {
+    name: github_runner.ubid.to_s,
+    labels: [github_runner.actual_label || github_runner.label],
+    runner_group_id: 1,
+    work_folder: "/home/runner/work"
+  }
+  
+  response = client.post(runners_path("generate-jitconfig"), data)
+  github_runner.update(runner_id: response[:runner][:id], ready_at: Time.now)
+  
+  vm.sshable.cmd(<<~COMMAND, stdin: response[:encoded_jit_config])
+    sudo -u runner tee /home/runner/actions-runner/.jit_token > /dev/null
+    sudo systemctl start runner-script.service
+  COMMAND
+  
+  github_runner.log_duration("runner_registered", github_runner.ready_at - github_runner.allocated_at)
+  hop_wait
+end
+```
+
+<Note>
+JIT (Just-In-Time) configuration is used instead of registration tokens for enhanced security as recommended by GitHub.
+</Note>
+
+### 6. Wait
+
+```ruby
+label def wait
+  register_deadline(nil, 5 * 24 * 60 * 60)  # 5 days max
+  
+  substate = vm.sshable.cmd("systemctl show -p SubState --value runner-script").chomp
+
+  case substate
+  when "exited"
+    github_runner.incr_destroy
+    nap 15
+  when "failed"
+    Clog.emit("The runner script failed", github_runner)
+    github_runner.provision_spare_runner
+    github_runner.incr_destroy
+    nap 0
+  end
+
+  # Destroy if no job picked within 5 minutes
+  if github_runner.workflow_job.nil? && Time.now > github_runner.ready_at + 5 * 60 + 10 && !busy?
+    register_deadline(nil, 2 * 60 * 60)
+    github_runner.incr_destroy
+    nap 0
+  end
+
+  nap 60
+end
+```
+
+### 7. Destroy
+
+```ruby
+label def destroy
+  decr_destroy
+
+  # Wait for job completion
+  unless github_runner.skip_deregistration_set?
+    case busy?
+    when true
+      register_deadline(nil, 15 * 60, allow_extension: true)
+      nap 15
+    when false
+      client.delete(runners_path(github_runner.runner_id))
+      nap 5
+    end
+  end
+
+  if vm
+    vm.private_subnets.each do |subnet|
+      subnet.firewalls.map(&:destroy)
+      subnet.incr_destroy
+    end
+
+    collect_final_telemetry if vm.allocated_at
+    vm.incr_destroy
+  end
+
+  hop_wait_vm_destroy
+end
+```
+
+## Concurrency and Quotas
+
+### vCPU Quota
+
+```ruby
+def quota_available?
+  # Allow passing the limit once due to concurrent requests
+  project.quota_available?("GithubRunnerVCpu", 0)
+end
+```
+
+### Custom Label Limits
+
+```ruby
+label def apply_custom_label_quota
+  custom_label = github_runner.custom_label
+  hop_allocate_vm unless custom_label.concurrent_runner_count_limit
+
+  new_allocated_runner_count = Sequel[:allocated_runner_count] + 1
+  updated_rows = GithubCustomLabel
+    .where(name: github_runner.actual_label, installation_id: github_runner.installation_id)
+    .where(new_allocated_runner_count <= Sequel[:concurrent_runner_count_limit])
+    .update(allocated_runner_count: new_allocated_runner_count)
+
+  if updated_rows != 1
+    nap rand(5..15)
+  end
+  hop_allocate_vm
+end
+```
+
+## Billing
+
+### Billing Record Creation
+
+```ruby
+def update_billing_record
+  return unless github_runner.ready_at && github_runner.workflow_job
+
+  billed_vm_size = if label_data["arch"] == "arm64"
+    "#{label_data["vm_size"]}-arm"
+  elsif installation.free_runner_upgrade?(github_runner.created_at)
+    label_data["vm_size"]
+  elsif vm.location.aws?
+    "standard-#{vm.vcpus}"
+  else
+    "#{vm.family}-#{vm.vcpus}"
+  end
+  
+  github_runner.update(billed_vm_size: billed_vm_size)
+  rate_id = BillingRate.from_resource_properties("GitHubRunnerMinutes", billed_vm_size, "global")["id"]
+
+  duration = Time.now - github_runner.ready_at
+  used_amount = (duration / 60).ceil  # Billed per minute
+
+  BillingRecord.create(
+    project_id: project.id,
+    resource_id: project.id,
+    resource_name: "Daily Usage #{begin_time.strftime("%Y-%m-%d")}",
+    billing_rate_id: rate_id,
+    span: Sequel.pg_range(begin_time...end_time),
+    amount: used_amount
+  )
+end
+```
+
+<Info>
+Runners are billed per minute from `ready_at` to destruction. Only runners that successfully registered and picked a job are billed.
+</Info>
+
+## Premium Runners
+
+### Free Upgrade Period
+
+New installations get 7 days of free premium upgrades:
+
+```ruby
+def free_runner_upgrade?(at = Time.now)
+  free_runner_upgrade_expires_at > at
+end
+
+def free_runner_upgrade_expires_at
+  dates = [created_at + 7 * 24 * 60 * 60]
+  if (upgrade_until = project.get_ff_free_runner_upgrade_until)
+    dates.push(Time.parse(upgrade_until))
+  end
+  dates.max
+end
+```
+
+### Premium Runner Enabling
+
+```ruby
+installation.allocator_preferences["family_filter"] = ["premium", "standard"]
+installation.save_changes
+```
+
+## Spillover to AWS
+
+When Ubicloud hosts are at high utilization, x64 runners can spill over to AWS:
+
+```ruby
+if github_runner.spill_over_set? || (support_alien? && rand < alien_ratio)
+  boot_image = Config.send(:"#{boot_image.tr("-", "_")}_aws_ami_version")
+  location_id = Config.github_runner_aws_location_id
+  size = Option.aws_instance_type_name("m7a", label_data["vcpus"])
+  alternative_families << "m7i" << "m6a"
+  preferred_azs << Location[location_id].azs.reject { |az| az == "a" }.sample
+end
+```
+
+Conditions for spillover:
+- Runner supports x64 architecture
+- vCPUs ≤ 16
+- Project has spillover enabled
+- Wait time exceeds threshold (configured in `Config.github_runner_aws_spill_threshold_seconds`)
+- Spillover capacity not exceeded
+
+## Telemetry Collection
+
+```ruby
+def collect_final_telemetry
+  vm_host = vm.vm_host
+  
+  # Log serial output for failed jobs
+  if (job = github_runner.workflow_job).nil? || job.fetch("conclusion") != "success"
+    if vm_host
+      serial_log_path = "/vm/#{vm.inhost_name}/serial.log"
+      vm.vm_host.sshable.cmd("sudo ln :serial_log_path /var/log/ubicloud/serials/:ubid\\_serial.log", serial_log_path: serial_log_path, ubid: github_runner.ubid)
+    end
+    
+    # Collect runner script logs
+    vm.sshable.cmd("journalctl -u runner-script -t 'run-withenv.sh' -t 'systemd' --no-pager | grep -Fv Started")
+  end
+
+  # Check DockerHub rate limits
+  docker_quota_limit_command = <<~COMMAND
+    TOKEN=$(curl -m 10 -s "https://auth.docker.io/token?service=registry.docker.io&scope=repository:ratelimitpreview/test:pull" | jq -r .token)
+    curl -m 10 -s --head -H "Authorization: Bearer $TOKEN" https://registry-1.docker.io/v2/ratelimitpreview/test/manifests/latest | grep ratelimit
+  COMMAND
+  quota_output = vm.sshable.cmd(docker_quota_limit_command, log: false)
+  
+  # Parse and log cache proxy errors
+  if (cache_proxy_log = vm.sshable.cmd("sudo cat /var/log/cacheproxy.log", log: false))
+    # Log errors for debugging
+  end
+end
+```
+
+## Health Monitoring
+
+```ruby
+def init_health_monitor_session
+  {
+    ssh_session: vm.sshable.start_fresh_session
+  }
+end
+
+def check_pulse(session:, previous_pulse:)
+  reading = begin
+    available_memory = session[:ssh_session].exec!("awk '/MemAvailable/ {print $2}' /proc/meminfo").chomp
+    "up"
+  rescue
+    "down"
+  end
+  
+  aggregate_readings(previous_pulse: previous_pulse, reading: reading, data: {available_memory: available_memory})
+end
+```
+
+## Troubleshooting
+
+### Runner Not Starting
+
+1. Check project is active:
+   ```ruby
+   project.active?  # Should be true
+   ```
+
+2. Verify vCPU quota:
+   ```ruby
+   project.quota_available?("GithubRunnerVCpu", label_data["vcpus"])
+   ```
+
+3. Check GitHub integration:
+   ```ruby
+   installation.client.get(runners_path)
+   ```
+
+### Runner Failing to Pick Jobs
+
+JIT tokens expire after 5 minutes. If the runner doesn't pick a job within that time, it's automatically destroyed:
+
+```ruby
+if github_runner.workflow_job.nil? && Time.now > github_runner.ready_at + 5 * 60 + 10 && !busy?
+  github_runner.incr_destroy
+end
+```
+
+### High Latency
+
+Check host utilization:
+
+```ruby
+VmHost.where(allocation_state: "accepting", arch: "x64")
+  .select_group(:family)
+  .select_append { round(sum(:used_cores) * 100.0 / sum(:total_cores), 2).cast(:float).as(:utilization) }
+  .to_hash(:family, :utilization)
+```

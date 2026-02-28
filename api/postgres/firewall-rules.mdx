@@ -1,0 +1,170 @@
+---
+title: "Manage PostgreSQL Firewall Rules"
+description: "List, create, update, and delete firewall rules for PostgreSQL databases"
+---
+
+## List Firewall Rules
+
+<CodeGroup>
+```bash cURL
+curl -X GET "https://api.ubicloud.com/project/{project_id}/location/{location}/postgres/{postgres_database_reference}/firewall-rule" \
+  -H "Authorization: Bearer $API_KEY"
+```
+</CodeGroup>
+
+### Path Parameters
+
+<ParamField path="project_id" type="string" required>
+  ID of the project
+</ParamField>
+
+<ParamField path="location" type="string" required>
+  The Ubicloud location/region
+</ParamField>
+
+<ParamField path="postgres_database_reference" type="string" required>
+  Postgres database ID or name
+</ParamField>
+
+### Response
+
+<ResponseField name="count" type="integer" required>
+  Total number of firewall rules
+</ResponseField>
+
+<ResponseField name="items" type="array" required>
+  Array of firewall rule objects
+</ResponseField>
+
+## Create Firewall Rule
+
+<CodeGroup>
+```bash cURL
+curl -X POST "https://api.ubicloud.com/project/{project_id}/location/{location}/postgres/{postgres_database_reference}/firewall-rule" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "cidr": "192.168.1.0/24",
+    "description": "Allow office network"
+  }'
+```
+</CodeGroup>
+
+### Path Parameters
+
+<ParamField path="project_id" type="string" required>
+  ID of the project
+</ParamField>
+
+<ParamField path="location" type="string" required>
+  The Ubicloud location/region
+</ParamField>
+
+<ParamField path="postgres_database_reference" type="string" required>
+  Postgres database ID or name
+</ParamField>
+
+### Body Parameters
+
+<ParamField body="cidr" type="string" required>
+  CIDR of the firewall rule
+</ParamField>
+
+<ParamField body="description" type="string">
+  Description of the firewall rule
+</ParamField>
+
+### Response
+
+<ResponseField name="id" type="string" required>
+  ID of the firewall rule
+  
+  **Pattern:** `^fr[0-9a-hj-km-np-tv-z]{24}$`
+</ResponseField>
+
+<ResponseField name="cidr" type="string" required>
+  CIDR of the firewall rule
+</ResponseField>
+
+<ResponseField name="description" type="string">
+  Port information for the firewall rule
+</ResponseField>
+
+<ResponseField name="port" type="integer">
+  Port for the Postgres firewall rule
+</ResponseField>
+
+## Update Firewall Rule
+
+<CodeGroup>
+```bash cURL
+curl -X PATCH "https://api.ubicloud.com/project/{project_id}/location/{location}/postgres/{postgres_database_reference}/firewall-rule/{firewall_rule_id}" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "cidr": "192.168.2.0/24",
+    "description": "Updated office network"
+  }'
+```
+</CodeGroup>
+
+### Path Parameters
+
+<ParamField path="project_id" type="string" required>
+  ID of the project
+</ParamField>
+
+<ParamField path="location" type="string" required>
+  The Ubicloud location/region
+</ParamField>
+
+<ParamField path="postgres_database_reference" type="string" required>
+  Postgres database ID or name
+</ParamField>
+
+<ParamField path="firewall_rule_id" type="string" required>
+  ID of the firewall rule
+  
+  **Pattern:** `^fr[0-9a-hj-km-np-tv-z]{24}$`
+</ParamField>
+
+### Body Parameters
+
+<ParamField body="cidr" type="string">
+  CIDR of the firewall rule
+</ParamField>
+
+<ParamField body="description" type="string">
+  Description of the firewall rule
+</ParamField>
+
+## Delete Firewall Rule
+
+<CodeGroup>
+```bash cURL
+curl -X DELETE "https://api.ubicloud.com/project/{project_id}/location/{location}/postgres/{postgres_database_reference}/firewall-rule/{firewall_rule_id}" \
+  -H "Authorization: Bearer $API_KEY"
+```
+</CodeGroup>
+
+### Path Parameters
+
+<ParamField path="project_id" type="string" required>
+  ID of the project
+</ParamField>
+
+<ParamField path="location" type="string" required>
+  The Ubicloud location/region
+</ParamField>
+
+<ParamField path="postgres_database_reference" type="string" required>
+  Postgres database ID or name
+</ParamField>
+
+<ParamField path="firewall_rule_id" type="string" required>
+  ID of the firewall rule
+</ParamField>
+
+### Response
+
+Returns a `204 No Content` status code on successful deletion.

@@ -1,0 +1,250 @@
+---
+title: "GitHub Cache Management Endpoints"
+description: "Manage GitHub Actions cache entries"
+---
+
+## List Cache Entries
+
+<CodeGroup>
+```bash cURL
+curl -X GET "https://api.ubicloud.com/project/{project_id}/github/{github_installation_reference}/repository/{github_repository_reference}/cache" \
+  -H "Authorization: Bearer $API_KEY"
+```
+</CodeGroup>
+
+### Path Parameters
+
+<ParamField path="project_id" type="string" required>
+  ID of the project
+  
+  **Pattern:** `^pj[0-9a-hj-km-np-tv-z]{24}$`
+</ParamField>
+
+<ParamField path="github_installation_reference" type="string" required>
+  GitHub installation ID or name
+</ParamField>
+
+<ParamField path="github_repository_reference" type="string" required>
+  GitHub repository ID or name
+</ParamField>
+
+### Response
+
+<ResponseField name="count" type="integer" required>
+  Total number of cache entries
+</ResponseField>
+
+<ResponseField name="items" type="array" required>
+  Array of GitHub cache entry objects
+  
+  <Expandable title="GithubCacheEntry">
+    <ResponseField name="id" type="string" required>
+      ID of the GitHub cache entry
+      
+      **Pattern:** `^ge[0-9a-hj-km-np-tv-z]{24}$`
+      
+      **Example:** `gefg7td83em22qfw9pq5xyfqb7`
+    </ResponseField>
+    
+    <ResponseField name="key" type="string" required>
+      GitHub cache entry key
+    </ResponseField>
+    
+    <ResponseField name="size" type="integer" required>
+      Size of the GitHub cache entry in bytes
+    </ResponseField>
+    
+    <ResponseField name="installation_name" type="string" required>
+      Name of the GitHub installation containing the repository containing the cache entry
+    </ResponseField>
+    
+    <ResponseField name="repository_name" type="string" required>
+      Name of the GitHub repository containing the cache entry
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<RequestExample>
+```bash cURL
+curl -X GET "https://api.ubicloud.com/project/{project_id}/github/my-organization/repository/my-repo/cache" \
+  -H "Authorization: Bearer $API_KEY"
+```
+</RequestExample>
+
+<ResponseExample>
+```json 200
+{
+  "count": 2,
+  "items": [
+    {
+      "id": "gefg7td83em22qfw9pq5xyfqb7",
+      "key": "node-modules-v1-abc123",
+      "size": 52428800,
+      "installation_name": "my-organization",
+      "repository_name": "my-repo"
+    },
+    {
+      "id": "gefg7td83em22qfw9pq5xyfqb8",
+      "key": "build-cache-main-def456",
+      "size": 10485760,
+      "installation_name": "my-organization",
+      "repository_name": "my-repo"
+    }
+  ]
+}
+```
+</ResponseExample>
+
+## Get Cache Entry Details
+
+<CodeGroup>
+```bash cURL
+curl -X GET "https://api.ubicloud.com/project/{project_id}/github/{github_installation_reference}/repository/{github_repository_reference}/cache/{github_cache_entry_id}" \
+  -H "Authorization: Bearer $API_KEY"
+```
+</CodeGroup>
+
+### Path Parameters
+
+<ParamField path="project_id" type="string" required>
+  ID of the project
+</ParamField>
+
+<ParamField path="github_installation_reference" type="string" required>
+  GitHub installation ID or name
+</ParamField>
+
+<ParamField path="github_repository_reference" type="string" required>
+  GitHub repository ID or name
+</ParamField>
+
+<ParamField path="github_cache_entry_id" type="string" required>
+  GitHub cache entry ID
+  
+  **Example:** `gen30gjk1d1e2jj34v9x0dq4rp`
+</ParamField>
+
+### Response
+
+<ResponseField name="id" type="string" required>
+  ID of the GitHub cache entry
+</ResponseField>
+
+<ResponseField name="key" type="string" required>
+  GitHub cache entry key
+</ResponseField>
+
+<ResponseField name="size" type="integer" required>
+  Size of the GitHub cache entry in bytes
+</ResponseField>
+
+<ResponseField name="installation_name" type="string" required>
+  Name of the GitHub installation
+</ResponseField>
+
+<ResponseField name="repository_name" type="string" required>
+  Name of the GitHub repository
+</ResponseField>
+
+<RequestExample>
+```bash cURL
+curl -X GET "https://api.ubicloud.com/project/{project_id}/github/my-organization/repository/my-repo/cache/gen30gjk1d1e2jj34v9x0dq4rp" \
+  -H "Authorization: Bearer $API_KEY"
+```
+</RequestExample>
+
+<ResponseExample>
+```json 200
+{
+  "id": "gefg7td83em22qfw9pq5xyfqb7",
+  "key": "node-modules-v1-abc123",
+  "size": 52428800,
+  "installation_name": "my-organization",
+  "repository_name": "my-repo"
+}
+```
+</ResponseExample>
+
+## Delete Cache Entry
+
+<CodeGroup>
+```bash cURL
+curl -X DELETE "https://api.ubicloud.com/project/{project_id}/github/{github_installation_reference}/repository/{github_repository_reference}/cache/{github_cache_entry_id}" \
+  -H "Authorization: Bearer $API_KEY"
+```
+</CodeGroup>
+
+### Path Parameters
+
+<ParamField path="project_id" type="string" required>
+  ID of the project
+</ParamField>
+
+<ParamField path="github_installation_reference" type="string" required>
+  GitHub installation ID or name
+</ParamField>
+
+<ParamField path="github_repository_reference" type="string" required>
+  GitHub repository ID or name
+</ParamField>
+
+<ParamField path="github_cache_entry_id" type="string" required>
+  GitHub cache entry ID
+</ParamField>
+
+### Response
+
+Returns a `204 No Content` status code on successful deletion.
+
+<RequestExample>
+```bash cURL
+curl -X DELETE "https://api.ubicloud.com/project/{project_id}/github/my-organization/repository/my-repo/cache/gen30gjk1d1e2jj34v9x0dq4rp" \
+  -H "Authorization: Bearer $API_KEY"
+```
+</RequestExample>
+
+<ResponseExample>
+```text 204
+No Content
+```
+</ResponseExample>
+
+## Delete All Cache Entries
+
+<CodeGroup>
+```bash cURL
+curl -X DELETE "https://api.ubicloud.com/project/{project_id}/github/{github_installation_reference}/repository/{github_repository_reference}/cache" \
+  -H "Authorization: Bearer $API_KEY"
+```
+</CodeGroup>
+
+### Path Parameters
+
+<ParamField path="project_id" type="string" required>
+  ID of the project
+</ParamField>
+
+<ParamField path="github_installation_reference" type="string" required>
+  GitHub installation ID or name
+</ParamField>
+
+<ParamField path="github_repository_reference" type="string" required>
+  GitHub repository ID or name
+</ParamField>
+
+### Response
+
+Returns a `204 No Content` status code on successful deletion of all cache entries.
+
+<RequestExample>
+```bash cURL
+curl -X DELETE "https://api.ubicloud.com/project/{project_id}/github/my-organization/repository/my-repo/cache" \
+  -H "Authorization: Bearer $API_KEY"
+```
+</RequestExample>
+
+<ResponseExample>
+```text 204
+No Content
+```
+</ResponseExample>

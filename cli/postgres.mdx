@@ -1,0 +1,924 @@
+---
+title: 'PostgreSQL Commands'
+description: 'Manage PostgreSQL databases with the Ubicloud CLI'
+icon: 'database'
+---
+
+## Overview
+
+Manage PostgreSQL database clusters on Ubicloud. The `pg` commands provide full lifecycle management including creation, configuration, backups, read replicas, and database access.
+
+## List Databases
+
+List all PostgreSQL databases in your account:
+
+```bash
+ubi pg list
+```
+
+<ParamField path="--no-headers" type="flag">
+  Don't display column headers in output.
+</ParamField>
+
+**Output columns:**
+- `location` - Datacenter location
+- `name` - Database name
+- `id` - Unique database identifier
+- `version` - PostgreSQL version
+- `flavor` - Database flavor (standard/paradedb)
+
+## Create a Database
+
+Create a new PostgreSQL database cluster:
+
+```bash
+ubi pg location/pg-name create [options]
+```
+
+### Arguments
+
+<ParamField path="location/pg-name" type="string" required>
+  Location and name for the database (e.g., `eu-central-h1/my-db`).
+</ParamField>
+
+### Options
+
+<ParamField path="-v, --version" type="string" default="16">
+  PostgreSQL version.
+  
+  **Available versions:** 14, 15, 16
+</ParamField>
+
+<ParamField path="-f, --flavor" type="string" default="standard">
+  Database flavor.
+  
+  **Options:**
+  - `standard` - Standard PostgreSQL
+  - `paradedb` - ParadeDB (PostgreSQL with analytical extensions)
+</ParamField>
+
+<ParamField path="-s, --size" type="string" default="standard-2">
+  Server size (CPU and memory).
+  
+  **Common sizes:**
+  - `standard-2` - 2 vCPU, 4 GB RAM
+  - `standard-4` - 4 vCPU, 8 GB RAM
+  - `standard-8` - 8 vCPU, 16 GB RAM
+  - `standard-16` - 16 vCPU, 32 GB RAM
+  - `standard-32` - 32 vCPU, 64 GB RAM
+  - `standard-64` - 64 vCPU, 128 GB RAM
+</ParamField>
+
+<ParamField path="-S, --storage-size" type="integer" default="128">
+  Storage size in GB.
+  
+  **Valid values:** 128, 256, 384, 512, 640, 768, 896, 1024, 1280, 1536, 1792, 2048, 4096, 8192, 16384
+</ParamField>
+
+<ParamField path="-h, --ha-type" type="string" default="sync">
+  High availability replication type.
+  
+  **Options:**
+  - `none` - No replication
+  - `async` - Asynchronous replication
+  - `sync` - Synchronous replication (recommended)
+</ParamField>
+
+<ParamField path="-c, --pg-config" type="string">
+  PostgreSQL configuration parameters in `key1=value1,key2=value2` format.
+  
+  ```bash
+  --pg-config "max_connections=200,shared_buffers=2GB"
+  ```
+</ParamField>
+
+<ParamField path="-u, --pgbouncer-config" type="string">
+  PgBouncer configuration parameters in `key1=value1,key2=value2` format.
+  
+  ```bash
+  --pgbouncer-config "pool_mode=transaction,max_client_conn=1000"
+  ```
+</ParamField>
+
+<ParamField path="-t, --tags" type="string">
+  Resource tags in `key1=value1,key2=value2` format.
+  
+  ```bash
+  --tags "environment=production,team=backend"
+  ```
+</ParamField>
+
+<ParamField path="-R, --restrict-by-default" type="flag">
+  Start with restricted access (no default firewall rules). You must add firewall rules to allow connections.
+</ParamField>
+
+<ParamField path="-P, --private-subnet-name" type="string">
+  Custom name for the automatically created private subnet.
+</ParamField>
+
+### Examples
+
+<CodeGroup>
+```bash Basic Database
+# Create database with defaults
+ubi pg eu-central-h1/my-db create
+```
+
+```bash Production Setup
+# Production database with HA and custom config
+ubi pg eu-central-h1/prod-db create \
+  --version 16 \
+  --size standard-16 \
+  --storage-size 1024 \
+  --ha-type sync \
+  --pg-config "max_connections=300,shared_buffers=4GB,work_mem=64MB" \
+  --tags "environment=production,backup=daily"
+```
+
+```bash Development Database
+# Smaller database for development
+ubi pg us-west-1/dev-db create \
+  --size standard-2 \
+  --storage-size 128 \
+  --ha-type none
+```
+
+```bash ParadeDB
+# Analytical database with ParadeDB
+ubi pg eu-central-h1/analytics-db create \
+  --flavor paradedb \
+  --size standard-32 \
+  --storage-size 2048
+```
+
+```bash Restricted Access
+# Database with no default access
+ubi pg eu-central-h1/secure-db create \
+  --restrict-by-default
+```
+</CodeGroup>
+
+## Show Database Details
+
+Display detailed information about a PostgreSQL database:
+
+```bash
+ubi pg (location/pg-name | pg-id) show [options]
+```
+
+### Options
+
+<ParamField path="-f, --fields" type="string">
+  Comma-separated list of fields to display.
+  
+  **Available fields:**
+  - `id` - Database identifier
+  - `name` - Database name
+  - `state` - Current state
+  - `location` - Datacenter location
+  - `vm-size` - Current VM size
+  - `target-vm-size` - Target size (during resize)
+  - `storage-size-gib` - Storage size in GiB
+  - `target-storage-size-gib` - Target storage (during resize)
+  - `version` - PostgreSQL version
+  - `target-version` - Target version (during upgrade)
+  - `ha-type` - Replication type
+  - `flavor` - Database flavor
+  - `connection-string` - Connection string
+  - `primary` - Primary server indicator
+  - `earliest-restore-time` - Earliest point-in-time recovery
+  - `maintenance-window-start-at` - Maintenance window start hour
+  - `read-replica` - Read replica indicator
+  - `parent` - Parent database (for replicas)
+  - `tags` - Resource tags
+  - `firewall-rules` - Firewall rules
+  - `metric-destinations` - Metric destinations
+  - `read-replicas` - List of read replicas
+  - `ca-certificates` - CA certificates
+</ParamField>
+
+### Examples
+
+<CodeGroup>
+```bash Show All Details
+ubi pg eu-central-h1/my-db show
+```
+
+```bash Connection Info
+# Show connection string and version
+ubi pg my-db show --fields connection-string,version,state
+```
+
+```bash Resource Info
+# Show size and storage information
+ubi pg my-db show --fields vm-size,storage-size-gib,ha-type
+```
+
+```bash Backup Info
+# Show backup and restore information
+ubi pg my-db show --fields earliest-restore-time,read-replicas
+```
+</CodeGroup>
+
+## Database Connection
+
+### Connect with psql
+
+Connect to the database using the PostgreSQL client:
+
+```bash
+ubi pg (location/pg-name | pg-id) [options] psql [psql-args...]
+```
+
+<ParamField path="-d, --dbname" type="string">
+  Override database name (default: postgres).
+</ParamField>
+
+<ParamField path="-U, --username" type="string">
+  Override username (default: postgres).
+</ParamField>
+
+<CodeGroup>
+```bash Interactive Session
+# Connect interactively
+ubi pg eu-central-h1/my-db psql
+```
+
+```bash Custom Database
+# Connect to specific database
+ubi pg eu-central-h1/my-db --dbname myapp psql
+```
+
+```bash Execute Query
+# Run query and exit
+ubi pg eu-central-h1/my-db psql -c "SELECT version();"
+```
+
+```bash Execute SQL File
+# Run SQL file
+ubi pg eu-central-h1/my-db psql -f schema.sql
+```
+</CodeGroup>
+
+<Note>
+The password is automatically provided via the `PGPASSWORD` environment variable. You don't need to enter it.
+</Note>
+
+### Dump Database
+
+Export database data using pg_dump:
+
+```bash
+ubi pg (location/pg-name | pg-id) [options] pg_dump [pg_dump-args...]
+```
+
+<CodeGroup>
+```bash Dump Single Database
+# Dump to file
+ubi pg eu-central-h1/my-db pg_dump -F c -f backup.dump
+```
+
+```bash Dump Schema Only
+# Export only schema
+ubi pg eu-central-h1/my-db pg_dump --schema-only -f schema.sql
+```
+
+```bash Dump Specific Table
+# Export single table
+ubi pg eu-central-h1/my-db pg_dump -t users -f users.dump
+```
+
+```bash Custom Format
+# Use custom format (recommended)
+ubi pg eu-central-h1/my-db pg_dump -F custom -f backup.custom
+```
+</CodeGroup>
+
+### Dump All Databases
+
+Export all databases using pg_dumpall:
+
+```bash
+ubi pg (location/pg-name | pg-id) [options] pg_dumpall [pg_dumpall-args...]
+```
+
+<CodeGroup>
+```bash Dump All
+# Dump all databases
+ubi pg eu-central-h1/my-db pg_dumpall -f full-backup.sql
+```
+
+```bash Dump Globals Only
+# Export only roles and tablespaces
+ubi pg eu-central-h1/my-db pg_dumpall --globals-only -f globals.sql
+```
+</CodeGroup>
+
+## Modify Database
+
+Change database configuration:
+
+```bash
+ubi pg (location/pg-name | pg-id) modify [options]
+```
+
+### Options
+
+<ParamField path="-s, --size" type="string">
+  Change server size. The database will be resized.
+</ParamField>
+
+<ParamField path="-S, --storage-size" type="integer">
+  Increase storage size (cannot be decreased).
+</ParamField>
+
+<ParamField path="-h, --ha-type" type="string">
+  Change replication type.
+</ParamField>
+
+<ParamField path="-t, --tags" type="string">
+  Update resource tags (replaces existing tags).
+</ParamField>
+
+### Examples
+
+<CodeGroup>
+```bash Resize VM
+# Increase CPU and memory
+ubi pg eu-central-h1/my-db modify --size standard-16
+```
+
+```bash Expand Storage
+# Add more storage
+ubi pg eu-central-h1/my-db modify --storage-size 2048
+```
+
+```bash Enable HA
+# Add synchronous replication
+ubi pg eu-central-h1/my-db modify --ha-type sync
+```
+
+```bash Update Tags
+# Change tags
+ubi pg eu-central-h1/my-db modify --tags "environment=staging,version=2.0"
+```
+</CodeGroup>
+
+## Configuration Management
+
+### Show Configuration
+
+Display current PostgreSQL configuration:
+
+```bash
+ubi pg (location/pg-name | pg-id) show-config
+```
+
+### Show Default Configuration
+
+Display default PostgreSQL configuration for a size:
+
+```bash
+ubi pg (location/pg-name | pg-id) show-default-config
+```
+
+### Add Configuration Entries
+
+Add or update PostgreSQL configuration parameters:
+
+```bash
+ubi pg (location/pg-name | pg-id) add-config-entries "key1=value1,key2=value2,..."
+```
+
+### Remove Configuration Entries
+
+Remove PostgreSQL configuration parameters:
+
+```bash
+ubi pg (location/pg-name | pg-id) remove-config-entries "key1,key2,..."
+```
+
+### PgBouncer Configuration
+
+Manage PgBouncer connection pooler configuration:
+
+<CodeGroup>
+```bash Show PgBouncer Config
+ubi pg eu-central-h1/my-db show-pgbouncer-config
+```
+
+```bash Add PgBouncer Config
+ubi pg eu-central-h1/my-db add-pgbouncer-config-entries "pool_mode=transaction,max_client_conn=1000"
+```
+
+```bash Remove PgBouncer Config
+ubi pg eu-central-h1/my-db remove-pgbouncer-config-entries "pool_mode,max_client_conn"
+```
+</CodeGroup>
+
+### Examples
+
+<CodeGroup>
+```bash Performance Tuning
+# Tune for better performance
+ubi pg eu-central-h1/my-db add-config-entries \
+  "shared_buffers=8GB,effective_cache_size=24GB,work_mem=128MB"
+```
+
+```bash Connection Limits
+# Increase connection limits
+ubi pg eu-central-h1/my-db add-config-entries \
+  "max_connections=500"
+```
+
+```bash Remove Custom Config
+# Reset to defaults
+ubi pg eu-central-h1/my-db remove-config-entries \
+  "shared_buffers,effective_cache_size,work_mem"
+```
+</CodeGroup>
+
+## Firewall Rules
+
+### Add Firewall Rule
+
+Allow access from a specific CIDR:
+
+```bash
+ubi pg (location/pg-name | pg-id) add-firewall-rule [options] cidr
+```
+
+<ParamField path="-d, --description" type="string">
+  Description for the firewall rule.
+</ParamField>
+
+### Delete Firewall Rule
+
+Remove a firewall rule:
+
+```bash
+ubi pg (location/pg-name | pg-id) delete-firewall-rule rule-id
+```
+
+### Modify Firewall Rule
+
+Update an existing firewall rule:
+
+```bash
+ubi pg (location/pg-name | pg-id) modify-firewall-rule rule-id cidr [options]
+```
+
+### Examples
+
+<CodeGroup>
+```bash Allow Office Access
+# Allow access from office IP
+ubi pg eu-central-h1/my-db add-firewall-rule \
+  --description "Office network" \
+  203.0.113.0/24
+```
+
+```bash Allow Single IP
+# Allow single IP address
+ubi pg eu-central-h1/my-db add-firewall-rule \
+  --description "Admin workstation" \
+  203.0.113.50/32
+```
+
+```bash Update Rule
+# Change CIDR for existing rule
+ubi pg eu-central-h1/my-db modify-firewall-rule \
+  fw-rule-id \
+  203.0.113.0/25
+```
+
+```bash Remove Rule
+# Delete firewall rule
+ubi pg eu-central-h1/my-db delete-firewall-rule fw-rule-id
+```
+</CodeGroup>
+
+## Read Replicas
+
+### Create Read Replica
+
+Create a read-only replica of the database:
+
+```bash
+ubi pg (location/pg-name | pg-id) create-read-replica [options] replica-name
+```
+
+<ParamField path="-c, --pg-config" type="string">
+  PostgreSQL configuration for replica.
+</ParamField>
+
+<ParamField path="-u, --pgbouncer-config" type="string">
+  PgBouncer configuration for replica.
+</ParamField>
+
+<ParamField path="-t, --tags" type="string">
+  Tags for the replica.
+</ParamField>
+
+### Promote Read Replica
+
+Promote a read replica to a standalone database:
+
+```bash
+ubi pg (location/pg-name | pg-id) promote-read-replica
+```
+
+<Warning>
+After promotion, the replica becomes independent and can no longer receive updates from the parent.
+</Warning>
+
+### Examples
+
+<CodeGroup>
+```bash Create Replica
+# Create read replica for reporting
+ubi pg eu-central-h1/prod-db create-read-replica \
+  --tags "purpose=reporting" \
+  replica-01
+```
+
+```bash Promote Replica
+# Promote replica to standalone
+ubi pg eu-central-h1/replica-01 promote-read-replica
+```
+</CodeGroup>
+
+## Backups and Recovery
+
+### List Backups
+
+List available backups:
+
+```bash
+ubi pg (location/pg-name | pg-id) list-backups
+```
+
+### Restore from Backup
+
+Restore a backup to a new database:
+
+```bash
+ubi pg (location/pg-name | pg-id) restore [options] new-db-name restore-time
+```
+
+<ParamField path="restore-time" type="string" required>
+  Point in time to restore to (ISO 8601 format or relative time).
+  
+  Examples:
+  - `2024-01-15T10:30:00Z` - Specific timestamp
+  - `latest` - Latest backup
+</ParamField>
+
+### Examples
+
+<CodeGroup>
+```bash Restore Latest
+# Restore from latest backup
+ubi pg eu-central-h1/my-db restore restored-db latest
+```
+
+```bash Point-in-Time Recovery
+# Restore to specific time
+ubi pg eu-central-h1/my-db restore \
+  recovered-db \
+  "2024-01-15T10:30:00Z"
+```
+
+```bash Restore with Config
+# Restore with custom configuration
+ubi pg eu-central-h1/my-db restore \
+  --pg-config "max_connections=200" \
+  --tags "restored=true" \
+  restored-db \
+  latest
+```
+</CodeGroup>
+
+## Maintenance
+
+### Restart Database
+
+Restart the PostgreSQL cluster:
+
+```bash
+ubi pg (location/pg-name | pg-id) restart
+```
+
+### Set Maintenance Window
+
+Configure when automatic maintenance can occur:
+
+```bash
+ubi pg (location/pg-name | pg-id) set-maintenance-window start-hour
+```
+
+<ParamField path="start-hour" type="integer">
+  Hour of day (0-23) when maintenance window starts. Use empty string to unset.
+</ParamField>
+
+### Upgrade PostgreSQL
+
+Upgrade to the next major PostgreSQL version:
+
+```bash
+ubi pg (location/pg-name | pg-id) upgrade
+```
+
+### Show Upgrade Status
+
+Check upgrade progress:
+
+```bash
+ubi pg (location/pg-name | pg-id) show-upgrade-status
+```
+
+### Reset Superuser Password
+
+Generate a new superuser password:
+
+```bash
+ubi pg (location/pg-name | pg-id) reset-superuser-password
+```
+
+### Examples
+
+<CodeGroup>
+```bash Set Maintenance Window
+# Maintenance at 3 AM
+ubi pg eu-central-h1/my-db set-maintenance-window 3
+```
+
+```bash Clear Maintenance Window
+# Remove maintenance window restriction
+ubi pg eu-central-h1/my-db set-maintenance-window ""
+```
+
+```bash Upgrade Database
+# Upgrade PostgreSQL version
+ubi pg eu-central-h1/my-db upgrade
+
+# Check upgrade status
+ubi pg eu-central-h1/my-db show-upgrade-status
+```
+
+```bash Reset Password
+# Generate new password
+ubi pg eu-central-h1/my-db reset-superuser-password
+```
+</CodeGroup>
+
+## Monitoring
+
+### Add Metric Destination
+
+Send metrics to an external monitoring system:
+
+```bash
+ubi pg (location/pg-name | pg-id) add-metric-destination username password url
+```
+
+### Delete Metric Destination
+
+Remove a metric destination:
+
+```bash
+ubi pg (location/pg-name | pg-id) delete-metric-destination destination-id
+```
+
+### Get CA Certificates
+
+Retrieve SSL/TLS CA certificates:
+
+```bash
+ubi pg (location/pg-name | pg-id) ca-certificates
+```
+
+### Examples
+
+<CodeGroup>
+```bash Add Prometheus Endpoint
+# Send metrics to Prometheus
+ubi pg eu-central-h1/my-db add-metric-destination \
+  prometheus \
+  "secret-token" \
+  "https://prometheus.example.com/api/v1/write"
+```
+
+```bash Remove Metrics
+# Stop sending metrics
+ubi pg eu-central-h1/my-db delete-metric-destination metric-dest-id
+```
+
+```bash Get Certificates
+# Download CA certificates
+ubi pg eu-central-h1/my-db ca-certificates > ca.crt
+```
+</CodeGroup>
+
+## Administrative Commands
+
+### Rename Database
+
+Change the database name:
+
+```bash
+ubi pg (location/pg-name | pg-id) rename new-name
+```
+
+### Recycle Database
+
+Mark a database for recycling (soft delete):
+
+```bash
+ubi pg (location/pg-name | pg-id) recycle
+```
+
+### Destroy Database
+
+Permanently delete a database:
+
+```bash
+ubi pg (location/pg-name | pg-id) destroy
+```
+
+<Warning>
+This operation is irreversible. All data will be permanently lost. Backups may still exist but the database cannot be recovered.
+</Warning>
+
+### Examples
+
+<CodeGroup>
+```bash Rename
+# Change database name
+ubi pg eu-central-h1/old-name rename new-name
+```
+
+```bash Soft Delete
+# Mark for deletion (can be recovered)
+ubi pg eu-central-h1/my-db recycle
+```
+
+```bash Permanent Delete
+# Permanently destroy database
+ubi pg eu-central-h1/my-db destroy
+```
+</CodeGroup>
+
+## Best Practices
+
+<AccordionGroup>
+  <Accordion title="Choose Appropriate HA Settings">
+    Select replication based on your needs:
+    - **Production**: Use `sync` for data consistency
+    - **Development**: Use `none` to save costs
+    - **Reporting replicas**: Use `async` for better performance
+  </Accordion>
+
+  <Accordion title="Size Your Database Correctly">
+    Start with appropriate sizing:
+    - Small apps: `standard-2` with 128 GB storage
+    - Medium apps: `standard-8` with 512 GB storage
+    - Large apps: `standard-16+` with 1024+ GB storage
+    
+    Monitor and resize as needed.
+  </Accordion>
+
+  <Accordion title="Use Read Replicas for Scaling">
+    Offload read traffic to replicas:
+    ```bash
+    # Create replica for reporting
+    ubi pg eu-central-h1/prod-db create-read-replica reporting
+    
+    # Direct read-only queries to replica
+    ubi pg eu-central-h1/reporting psql -c "SELECT COUNT(*) FROM orders;"
+    ```
+  </Accordion>
+
+  <Accordion title="Configure Firewall Rules">
+    Secure your database with restrictive firewall rules:
+    ```bash
+    # Create with restricted access
+    ubi pg eu-central-h1/my-db create --restrict-by-default
+    
+    # Allow only specific IPs
+    ubi pg eu-central-h1/my-db add-firewall-rule --description "App servers" 10.0.1.0/24
+    ```
+  </Accordion>
+
+  <Accordion title="Regular Backups">
+    While automatic backups are enabled:
+    ```bash
+    # Periodically test restore
+    ubi pg eu-central-h1/prod-db restore test-restore latest
+    
+    # Verify restored database
+    ubi pg eu-central-h1/test-restore psql -c "\dt"
+    
+    # Delete test database
+    ubi pg eu-central-h1/test-restore destroy
+    ```
+  </Accordion>
+
+  <Accordion title="Monitor and Optimize">
+    Set up monitoring and tune configuration:
+    ```bash
+    # Add monitoring
+    ubi pg eu-central-h1/my-db add-metric-destination \
+      metrics secret https://metrics.example.com
+    
+    # Optimize configuration
+    ubi pg eu-central-h1/my-db show-config
+    ubi pg eu-central-h1/my-db add-config-entries \
+      "shared_buffers=4GB,effective_cache_size=12GB"
+    ```
+  </Accordion>
+
+  <Accordion title="Plan Maintenance Windows">
+    Schedule maintenance for low-traffic periods:
+    ```bash
+    # Set maintenance at 3 AM
+    ubi pg eu-central-h1/my-db set-maintenance-window 3
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Troubleshooting
+
+### Cannot Connect to Database
+
+If connection fails:
+
+1. Check database state:
+   ```bash
+   ubi pg eu-central-h1/my-db show --fields state
+   ```
+
+2. Verify firewall rules allow your IP:
+   ```bash
+   ubi pg eu-central-h1/my-db show --fields firewall-rules
+   ```
+
+3. Add your IP if needed:
+   ```bash
+   ubi pg eu-central-h1/my-db add-firewall-rule "$(curl -s ifconfig.me)/32"
+   ```
+
+### Slow Queries
+
+For performance issues:
+
+1. Check current configuration:
+   ```bash
+   ubi pg eu-central-h1/my-db show-config
+   ```
+
+2. Consider increasing VM size:
+   ```bash
+   ubi pg eu-central-h1/my-db modify --size standard-16
+   ```
+
+3. Tune memory settings:
+   ```bash
+   ubi pg eu-central-h1/my-db add-config-entries \
+     "shared_buffers=8GB,effective_cache_size=24GB,work_mem=256MB"
+   ```
+
+### Running Out of Storage
+
+If storage is full:
+
+1. Check current usage:
+   ```bash
+   ubi pg eu-central-h1/my-db show --fields storage-size-gib
+   ```
+
+2. Increase storage:
+   ```bash
+   ubi pg eu-central-h1/my-db modify --storage-size 2048
+   ```
+
+<Note>
+Storage can only be increased, never decreased.
+</Note>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Private Subnets" icon="network-wired" href="/cli/private-subnet">
+    Isolate database networks
+  </Card>
+  <Card title="Firewalls" icon="shield" href="/cli/firewall">
+    Advanced firewall configuration
+  </Card>
+  <Card title="Virtual Machines" icon="server" href="/cli/vm">
+    Deploy application servers
+  </Card>
+  <Card title="Load Balancers" icon="scale-balanced" href="/cli/load-balancer">
+    Distribute application traffic
+  </Card>
+</CardGroup>

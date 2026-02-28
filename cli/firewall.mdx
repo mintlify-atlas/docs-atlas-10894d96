@@ -1,0 +1,527 @@
+---
+title: 'Firewall Commands'
+description: 'Manage network firewalls with the Ubicloud CLI'
+icon: 'shield'
+---
+
+## Overview
+
+Manage network firewalls to control traffic to your resources. Firewalls can be attached to private subnets to protect virtual machines and other resources.
+
+## List Firewalls
+
+List all firewalls in your account:
+
+```bash
+ubi fw list
+```
+
+<ParamField path="--no-headers" type="flag">
+  Don't display column headers in output.
+</ParamField>
+
+## Create a Firewall
+
+Create a new firewall:
+
+```bash
+ubi fw location/fw-name create [options]
+```
+
+### Arguments
+
+<ParamField path="location/fw-name" type="string" required>
+  Location and name for the firewall (e.g., `eu-central-h1/my-firewall`).
+</ParamField>
+
+### Options
+
+<ParamField path="-d, --description" type="string">
+  Description for the firewall.
+</ParamField>
+
+### Examples
+
+<CodeGroup>
+```bash Basic Firewall
+ubi fw eu-central-h1/web-firewall create
+```
+
+```bash With Description
+ubi fw eu-central-h1/app-firewall create \
+  --description "Firewall for application servers"
+```
+</CodeGroup>
+
+## Show Firewall Details
+
+Display detailed information about a firewall:
+
+```bash
+ubi fw (location/fw-name | fw-id) show [options]
+```
+
+### Options
+
+<ParamField path="-f, --fields" type="string">
+  Comma-separated list of fields to display.
+</ParamField>
+
+### Example
+
+```bash
+ubi fw eu-central-h1/my-firewall show
+```
+
+## Firewall Rules
+
+### Add Firewall Rule
+
+Add a rule to allow traffic:
+
+```bash
+ubi fw (location/fw-name | fw-id) add-rule [options] (cidr | ps-id | ps-name)
+```
+
+<ParamField path="cidr | ps-id | ps-name" type="string" required>
+  Source CIDR block or private subnet to allow traffic from.
+  
+  Examples:
+  - `0.0.0.0/0` - Allow from anywhere (IPv4)
+  - `::/0` - Allow from anywhere (IPv6)
+  - `203.0.113.0/24` - Allow from specific network
+  - `203.0.113.50/32` - Allow from single IP
+  - `my-subnet` - Allow from private subnet
+</ParamField>
+
+### Options
+
+<ParamField path="-s, --start-port" type="integer" default="0">
+  Starting port number (or only port if end-port not specified).
+</ParamField>
+
+<ParamField path="-e, --end-port" type="integer" default="65535">
+  Ending port number for port range.
+</ParamField>
+
+<ParamField path="-d, --description" type="string">
+  Description for the rule.
+</ParamField>
+
+### Examples
+
+<CodeGroup>
+```bash Allow HTTP
+# Allow HTTP from anywhere
+ubi fw eu-central-h1/web-firewall add-rule \
+  --start-port 80 \
+  --end-port 80 \
+  --description "HTTP traffic" \
+  0.0.0.0/0
+```
+
+```bash Allow HTTPS
+# Allow HTTPS from anywhere
+ubi fw eu-central-h1/web-firewall add-rule \
+  --start-port 443 \
+  --end-port 443 \
+  --description "HTTPS traffic" \
+  0.0.0.0/0
+```
+
+```bash Allow SSH from Office
+# Allow SSH from office network
+ubi fw eu-central-h1/admin-firewall add-rule \
+  --start-port 22 \
+  --end-port 22 \
+  --description "SSH from office" \
+  203.0.113.0/24
+```
+
+```bash Allow Port Range
+# Allow port range
+ubi fw eu-central-h1/app-firewall add-rule \
+  --start-port 8000 \
+  --end-port 8999 \
+  --description "Application ports" \
+  10.0.0.0/8
+```
+
+```bash Allow All Ports
+# Allow all traffic from trusted network
+ubi fw eu-central-h1/internal-firewall add-rule \
+  --description "Internal network" \
+  10.0.0.0/8
+```
+
+```bash Allow from Subnet
+# Allow traffic from another subnet
+ubi fw eu-central-h1/db-firewall add-rule \
+  --start-port 5432 \
+  --end-port 5432 \
+  --description "PostgreSQL from app subnet" \
+  app-subnet
+```
+</CodeGroup>
+
+### Modify Firewall Rule
+
+Update an existing rule:
+
+```bash
+ubi fw (location/fw-name | fw-id) modify-rule [options] rule-id cidr
+```
+
+<ParamField path="rule-id" type="string" required>
+  ID of the rule to modify.
+</ParamField>
+
+<ParamField path="cidr" type="string" required>
+  New CIDR block for the rule.
+</ParamField>
+
+### Example
+
+```bash
+# Update CIDR for existing rule
+ubi fw eu-central-h1/my-firewall modify-rule \
+  --start-port 443 \
+  --description "Updated HTTPS rule" \
+  fw-rule-123 \
+  203.0.113.0/25
+```
+
+### Delete Firewall Rule
+
+Remove a rule from the firewall:
+
+```bash
+ubi fw (location/fw-name | fw-id) delete-rule rule-id
+```
+
+### Example
+
+```bash
+ubi fw eu-central-h1/my-firewall delete-rule fw-rule-123
+```
+
+## Subnet Management
+
+### Attach to Subnet
+
+Attach the firewall to a private subnet:
+
+```bash
+ubi fw (location/fw-name | fw-id) attach-subnet (ps-name | ps-id)
+```
+
+### Example
+
+```bash
+ubi fw eu-central-h1/web-firewall attach-subnet web-subnet
+```
+
+### Detach from Subnet
+
+Remove the firewall from a private subnet:
+
+```bash
+ubi fw (location/fw-name | fw-id) detach-subnet (ps-name | ps-id)
+```
+
+### Example
+
+```bash
+ubi fw eu-central-h1/web-firewall detach-subnet web-subnet
+```
+
+## Administrative Commands
+
+### Update Description
+
+Change the firewall description:
+
+```bash
+ubi fw (location/fw-name | fw-id) update-description "new description"
+```
+
+### Example
+
+```bash
+ubi fw eu-central-h1/my-firewall update-description \
+  "Production web server firewall"
+```
+
+### Rename Firewall
+
+Change the firewall name:
+
+```bash
+ubi fw (location/fw-name | fw-id) rename new-name
+```
+
+### Example
+
+```bash
+ubi fw eu-central-h1/old-name rename new-name
+```
+
+### Delete Firewall
+
+Permanently delete a firewall:
+
+```bash
+ubi fw (location/fw-name | fw-id) destroy
+```
+
+### Example
+
+```bash
+ubi fw eu-central-h1/my-firewall destroy
+```
+
+<Warning>
+You cannot delete a firewall that is attached to any subnets. Detach it from all subnets first.
+</Warning>
+
+## Common Firewall Configurations
+
+### Web Server Firewall
+
+```bash
+# Create firewall
+ubi fw eu-central-h1/web create --description "Web server firewall"
+
+# Allow HTTP
+ubi fw eu-central-h1/web add-rule \
+  --start-port 80 --end-port 80 \
+  --description "HTTP" \
+  0.0.0.0/0
+
+# Allow HTTPS
+ubi fw eu-central-h1/web add-rule \
+  --start-port 443 --end-port 443 \
+  --description "HTTPS" \
+  0.0.0.0/0
+
+# Allow SSH from office
+ubi fw eu-central-h1/web add-rule \
+  --start-port 22 --end-port 22 \
+  --description "SSH from office" \
+  203.0.113.0/24
+
+# Attach to subnet
+ubi fw eu-central-h1/web attach-subnet web-subnet
+```
+
+### Database Firewall
+
+```bash
+# Create firewall
+ubi fw eu-central-h1/db create --description "Database firewall"
+
+# Allow PostgreSQL from app subnet
+ubi fw eu-central-h1/db add-rule \
+  --start-port 5432 --end-port 5432 \
+  --description "PostgreSQL from app servers" \
+  app-subnet
+
+# Allow SSH from bastion
+ubi fw eu-central-h1/db add-rule \
+  --start-port 22 --end-port 22 \
+  --description "SSH from bastion" \
+  10.0.1.10/32
+
+# Attach to database subnet
+ubi fw eu-central-h1/db attach-subnet db-subnet
+```
+
+### Internal Service Firewall
+
+```bash
+# Create firewall
+ubi fw eu-central-h1/internal create --description "Internal services"
+
+# Allow all internal traffic
+ubi fw eu-central-h1/internal add-rule \
+  --description "All internal traffic" \
+  10.0.0.0/8
+
+# Allow monitoring from specific host
+ubi fw eu-central-h1/internal add-rule \
+  --start-port 9090 --end-port 9090 \
+  --description "Prometheus monitoring" \
+  10.0.5.10/32
+
+# Attach to service subnet
+ubi fw eu-central-h1/internal attach-subnet service-subnet
+```
+
+## Best Practices
+
+<AccordionGroup>
+  <Accordion title="Principle of Least Privilege">
+    Only allow necessary traffic:
+    
+    ```bash
+    # Bad - overly permissive
+    ubi fw eu-central-h1/my-fw add-rule 0.0.0.0/0
+    
+    # Good - specific rules
+    ubi fw eu-central-h1/my-fw add-rule \
+      --start-port 443 --end-port 443 0.0.0.0/0
+    ubi fw eu-central-h1/my-fw add-rule \
+      --start-port 22 --end-port 22 203.0.113.0/24
+    ```
+  </Accordion>
+
+  <Accordion title="Use Descriptive Names and Descriptions">
+    Make rules easy to understand:
+    
+    ```bash
+    ubi fw eu-central-h1/web-prod create \
+      --description "Production web server firewall"
+    
+    ubi fw eu-central-h1/web-prod add-rule \
+      --start-port 443 \
+      --end-port 443 \
+      --description "HTTPS for public access" \
+      0.0.0.0/0
+    ```
+  </Accordion>
+
+  <Accordion title="Organize by Function">
+    Create separate firewalls for different tiers:
+    
+    - `web-firewall` - Public-facing web servers
+    - `app-firewall` - Application servers
+    - `db-firewall` - Database servers
+    - `admin-firewall` - Administrative access
+  </Accordion>
+
+  <Accordion title="Document Your Rules">
+    Keep track of why rules exist:
+    
+    ```bash
+    # Include ticket numbers or references
+    ubi fw eu-central-h1/my-fw add-rule \
+      --description "JIRA-1234: Allow monitoring from ops" \
+      --start-port 9090 \
+      203.0.113.50/32
+    ```
+  </Accordion>
+
+  <Accordion title="Regular Audits">
+    Periodically review and clean up rules:
+    
+    ```bash
+    # Review all rules
+    ubi fw eu-central-h1/my-fw show
+    
+    # Remove unused rules
+    ubi fw eu-central-h1/my-fw delete-rule old-rule-id
+    ```
+  </Accordion>
+
+  <Accordion title="Use Private Subnets for Backend Services">
+    Isolate backend services in private subnets:
+    
+    ```bash
+    # Create private subnet
+    ubi ps eu-central-h1/backend create
+    
+    # Create restrictive firewall
+    ubi fw eu-central-h1/backend-fw create
+    
+    # Only allow from frontend subnet
+    ubi fw eu-central-h1/backend-fw add-rule frontend-subnet
+    
+    # Attach firewall
+    ubi fw eu-central-h1/backend-fw attach-subnet backend
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Troubleshooting
+
+### Cannot Connect to Resource
+
+If you cannot connect to a VM or service:
+
+1. Check firewall rules:
+   ```bash
+   ubi fw eu-central-h1/my-fw show
+   ```
+
+2. Verify your current IP:
+   ```bash
+   curl ifconfig.me
+   ```
+
+3. Add rule for your IP:
+   ```bash
+   ubi fw eu-central-h1/my-fw add-rule \
+     --start-port 22 --end-port 22 \
+     "$(curl -s ifconfig.me)/32"
+   ```
+
+### Rule Not Working
+
+If a rule doesn't have the expected effect:
+
+1. Verify rule was added:
+   ```bash
+   ubi fw eu-central-h1/my-fw show
+   ```
+
+2. Check firewall is attached to subnet:
+   ```bash
+   ubi fw eu-central-h1/my-fw show
+   ubi ps eu-central-h1/my-subnet show
+   ```
+
+3. Ensure port range is correct:
+   ```bash
+   # Single port
+   --start-port 443 --end-port 443
+   
+   # Port range
+   --start-port 8000 --end-port 8999
+   ```
+
+### Cannot Delete Firewall
+
+If firewall deletion fails:
+
+1. Check for attached subnets:
+   ```bash
+   ubi fw eu-central-h1/my-fw show
+   ```
+
+2. Detach from all subnets:
+   ```bash
+   ubi fw eu-central-h1/my-fw detach-subnet subnet-1
+   ubi fw eu-central-h1/my-fw detach-subnet subnet-2
+   ```
+
+3. Delete firewall:
+   ```bash
+   ubi fw eu-central-h1/my-fw destroy
+   ```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Private Subnets" icon="network-wired" href="/cli/private-subnet">
+    Create and manage private subnets
+  </Card>
+  <Card title="Virtual Machines" icon="server" href="/cli/vm">
+    Deploy VMs with firewalls
+  </Card>
+  <Card title="Load Balancers" icon="scale-balanced" href="/cli/load-balancer">
+    Configure load balancer firewalls
+  </Card>
+  <Card title="PostgreSQL" icon="database" href="/cli/postgres">
+    Secure database access
+  </Card>
+</CardGroup>

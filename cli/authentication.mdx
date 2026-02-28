@@ -1,0 +1,365 @@
+---
+title: 'Authentication'
+description: 'Configure authentication for the Ubicloud CLI'
+icon: 'key'
+---
+
+## Overview
+
+The Ubicloud CLI uses personal access tokens for authentication. All API requests require a valid token set in the `UBI_TOKEN` environment variable.
+
+## Creating a Personal Access Token
+
+1. Log in to the [Ubicloud Console](https://console.ubicloud.com)
+2. Navigate to **Settings** → **Access Tokens**
+3. Click **Create Token**
+4. Give your token a descriptive name (e.g., "CLI Access")
+5. Copy the token immediately - it won't be shown again
+
+<Warning>
+Store your token securely. Anyone with access to your token can manage your Ubicloud resources.
+</Warning>
+
+## Setting the Token
+
+### Temporary (Current Session)
+
+Set the token for your current terminal session:
+
+<CodeGroup>
+```bash Bash/Zsh
+export UBI_TOKEN="your-token-here"
+```
+
+```powershell PowerShell
+$env:UBI_TOKEN = "your-token-here"
+```
+
+```cmd CMD
+set UBI_TOKEN=your-token-here
+```
+</CodeGroup>
+
+### Permanent Configuration
+
+Add the token to your shell profile for persistent authentication:
+
+<Tabs>
+  <Tab title="Bash">
+    ```bash
+    echo 'export UBI_TOKEN="your-token-here"' >> ~/.bashrc
+    source ~/.bashrc
+    ```
+  </Tab>
+
+  <Tab title="Zsh">
+    ```bash
+    echo 'export UBI_TOKEN="your-token-here"' >> ~/.zshrc
+    source ~/.zshrc
+    ```
+  </Tab>
+
+  <Tab title="Fish">
+    ```bash
+    echo 'set -x UBI_TOKEN "your-token-here"' >> ~/.config/fish/config.fish
+    source ~/.config/fish/config.fish
+    ```
+  </Tab>
+</Tabs>
+
+<Note>
+Replace `your-token-here` with your actual token.
+</Note>
+
+## Verify Authentication
+
+Test that authentication is working:
+
+```bash
+ubi vm list
+```
+
+If authentication is successful, you'll see your virtual machines (or an empty list).
+
+If the token is missing or invalid, you'll see:
+
+```
+! Personal access token must be provided in UBI_TOKEN env variable for use
+```
+
+## Token Management Best Practices
+
+### Security Recommendations
+
+<AccordionGroup>
+  <Accordion title="Use Separate Tokens for Different Purposes">
+    Create different tokens for:
+    - Development/testing environments
+    - Production deployments
+    - CI/CD pipelines
+    - Different team members
+
+    This allows you to revoke specific tokens without affecting others.
+  </Accordion>
+
+  <Accordion title="Rotate Tokens Regularly">
+    Periodically create new tokens and revoke old ones:
+    1. Create a new token
+    2. Update your configuration
+    3. Verify the new token works
+    4. Revoke the old token
+  </Accordion>
+
+  <Accordion title="Never Commit Tokens to Version Control">
+    Add token files to `.gitignore`:
+    ```bash .gitignore
+    .env
+    .env.local
+    **/secrets/*
+    ```
+  </Accordion>
+
+  <Accordion title="Use Environment Management Tools">
+    For complex environments, consider using:
+    - [direnv](https://direnv.net/) for per-directory environments
+    - Secret management tools like HashiCorp Vault
+    - CI/CD secret storage (GitHub Secrets, GitLab CI/CD Variables)
+  </Accordion>
+</AccordionGroup>
+
+## Environment Variables
+
+The CLI supports these environment variables:
+
+<ParamField path="UBI_TOKEN" type="string" required>
+  Your personal access token for authentication.
+  
+  ```bash
+  export UBI_TOKEN="ubic_xxxxxxxxxxxxx"
+  ```
+</ParamField>
+
+<ParamField path="UBI_URL" type="string" default="https://api.ubicloud.com/cli">
+  API endpoint URL. Override for custom or development environments.
+  
+  ```bash
+  # Use a different API endpoint
+  export UBI_URL="https://api.eu.ubicloud.com/cli"
+  ```
+</ParamField>
+
+<ParamField path="UBI_DEBUG" type="string" default="">
+  Enable debug output. Set to `1` to see detailed request/response information.
+  
+  ```bash
+  export UBI_DEBUG=1
+  ubi vm list
+  ```
+
+  Debug output includes:
+  - Command arguments sent to API
+  - Executed commands with full arguments
+  - Validation steps
+</ParamField>
+
+### Tool-Specific Overrides
+
+The CLI allows you to override the paths to external tools:
+
+<ParamField path="UBI_SSH" type="string" default="ssh">
+  Path to SSH executable.
+  ```bash
+  export UBI_SSH="/usr/local/bin/ssh"
+  ```
+</ParamField>
+
+<ParamField path="UBI_SCP" type="string" default="scp">
+  Path to SCP executable.
+  ```bash
+  export UBI_SCP="/usr/local/bin/scp"
+  ```
+</ParamField>
+
+<ParamField path="UBI_SFTP" type="string" default="sftp">
+  Path to SFTP executable.
+  ```bash
+  export UBI_SFTP="/usr/local/bin/sftp"
+  ```
+</ParamField>
+
+<ParamField path="UBI_PSQL" type="string" default="psql">
+  Path to psql executable.
+  ```bash
+  export UBI_PSQL="/usr/local/pgsql/bin/psql"
+  ```
+</ParamField>
+
+<ParamField path="UBI_PG_DUMP" type="string" default="pg_dump">
+  Path to pg_dump executable.
+  ```bash
+  export UBI_PG_DUMP="/usr/local/pgsql/bin/pg_dump"
+  ```
+</ParamField>
+
+<ParamField path="UBI_PG_DUMPALL" type="string" default="pg_dumpall">
+  Path to pg_dumpall executable.
+  ```bash
+  export UBI_PG_DUMPALL="/usr/local/pgsql/bin/pg_dumpall"
+  ```
+</ParamField>
+
+## Using Multiple Accounts
+
+To work with multiple Ubicloud accounts, use shell functions or aliases:
+
+```bash ~/.bashrc
+# Personal account
+alias ubi-personal='UBI_TOKEN="personal-token" ubi'
+
+# Work account
+alias ubi-work='UBI_TOKEN="work-token" ubi'
+```
+
+Usage:
+
+```bash
+ubi-personal vm list
+ubi-work pg list
+```
+
+Alternatively, use a shell function for more flexibility:
+
+```bash ~/.bashrc
+function ubi-with() {
+  local env=$1
+  shift
+  UBI_TOKEN=$(cat ~/.ubi-tokens/$env) ubi "$@"
+}
+```
+
+Usage:
+
+```bash
+ubi-with production vm list
+ubi-with staging pg create ...
+```
+
+## CI/CD Integration
+
+For automated deployments, store the token as a secret:
+
+<Tabs>
+  <Tab title="GitHub Actions">
+    ```yaml .github/workflows/deploy.yml
+    name: Deploy
+    on: [push]
+    jobs:
+      deploy:
+        runs-on: ubuntu-latest
+        steps:
+          - uses: actions/checkout@v3
+          - name: Install CLI
+            run: |
+              curl -LO https://github.com/ubicloud/cli/releases/latest/download/ubi-linux-amd64
+              chmod +x ubi-linux-amd64
+              sudo mv ubi-linux-amd64 /usr/local/bin/ubi
+          - name: Deploy
+            env:
+              UBI_TOKEN: ${{ secrets.UBI_TOKEN }}
+            run: |
+              ubi vm create ...
+    ```
+  </Tab>
+
+  <Tab title="GitLab CI">
+    ```yaml .gitlab-ci.yml
+    deploy:
+      image: ubuntu:latest
+      before_script:
+        - apt-get update && apt-get install -y curl
+        - curl -LO https://github.com/ubicloud/cli/releases/latest/download/ubi-linux-amd64
+        - chmod +x ubi-linux-amd64
+        - mv ubi-linux-amd64 /usr/local/bin/ubi
+      script:
+        - ubi vm create ...
+      variables:
+        UBI_TOKEN: $UBI_TOKEN
+    ```
+  </Tab>
+
+  <Tab title="Jenkins">
+    ```groovy Jenkinsfile
+    pipeline {
+      agent any
+      environment {
+        UBI_TOKEN = credentials('ubicloud-token')
+      }
+      stages {
+        stage('Deploy') {
+          steps {
+            sh '''
+              curl -LO https://github.com/ubicloud/cli/releases/latest/download/ubi-linux-amd64
+              chmod +x ubi-linux-amd64
+              sudo mv ubi-linux-amd64 /usr/local/bin/ubi
+              ubi vm create ...
+            '''
+          }
+        }
+      }
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## Troubleshooting
+
+### Token Not Found
+
+If you see "Personal access token must be provided":
+
+1. Verify the variable is set:
+   ```bash
+   echo $UBI_TOKEN
+   ```
+
+2. Ensure there are no typos in the variable name
+
+3. Check that your shell profile is loaded:
+   ```bash
+   source ~/.bashrc  # or ~/.zshrc
+   ```
+
+### Invalid Token
+
+If you get authentication errors:
+
+1. Verify the token hasn't been revoked in the console
+2. Check for extra whitespace or quotes:
+   ```bash
+   # Wrong - includes quotes
+   export UBI_TOKEN='"token"'
+   
+   # Correct
+   export UBI_TOKEN="token"
+   ```
+3. Generate a new token if needed
+
+### Token Exposed
+
+If your token is accidentally exposed:
+
+1. **Immediately revoke it** in the Ubicloud Console
+2. Create a new token
+3. Update all configurations using the old token
+4. Review access logs for suspicious activity
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="CLI Overview" icon="terminal" href="/cli/overview">
+    Learn about available commands
+  </Card>
+  <Card title="Virtual Machines" icon="server" href="/cli/vm">
+    Create and manage VMs
+  </Card>
+</CardGroup>

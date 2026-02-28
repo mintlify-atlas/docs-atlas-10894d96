@@ -1,0 +1,127 @@
+---
+title: "List Kubernetes Clusters"
+api: "GET /project/{project_id}/location/{location}/kubernetes-cluster"
+description: "List all Kubernetes clusters in a specific location"
+---
+
+## Path Parameters
+
+<ParamField path="project_id" type="string" required>
+  ID of the project
+  
+  **Pattern:** `^pj[0-9a-hj-km-np-tv-z]{24}$`
+  
+  **Example:** `pjkkmx0f2vke4h36nk9cm8v8q0`
+</ParamField>
+
+<ParamField path="location" type="string" required>
+  The Ubicloud location/region
+  
+  **Example:** `eu-central-h1`
+</ParamField>
+
+## Query Parameters
+
+<ParamField query="start_after" type="string">
+  Pagination - Start after
+</ParamField>
+
+<ParamField query="page_size" type="integer" default="10">
+  Pagination - Page size
+</ParamField>
+
+<ParamField query="order_column" type="string" default="id">
+  Pagination - Order column
+</ParamField>
+
+## Response
+
+<ResponseField name="count" type="integer" required>
+  Total number of Kubernetes clusters
+</ResponseField>
+
+<ResponseField name="items" type="array" required>
+  Array of Kubernetes cluster objects
+  
+  <Expandable title="KubernetesCluster">
+    <ResponseField name="id" type="string" required>
+      ID of the KubernetesCluster
+      
+      **Pattern:** `^kc[0-9a-hj-km-np-tv-z]{24}$`
+      
+      **Example:** `kcqxhqbg86sj0ng5e9ck5n191z`
+    </ResponseField>
+    
+    <ResponseField name="name" type="string" required>
+      Name of the KubernetesCluster
+    </ResponseField>
+    
+    <ResponseField name="location" type="string" required>
+      Location of the KubernetesCluster
+    </ResponseField>
+    
+    <ResponseField name="version" type="string" required>
+      Version of the KubernetesCluster
+    </ResponseField>
+    
+    <ResponseField name="display_state" type="string">
+      State of the KubernetesCluster
+    </ResponseField>
+    
+    <ResponseField name="cp_node_count" type="integer" required>
+      Number of control plane nodes
+    </ResponseField>
+    
+    <ResponseField name="node_size" type="string" required>
+      Size of each control plane node
+    </ResponseField>
+    
+    <ResponseField name="cp_vms" type="array">
+      Array of control plane VM objects
+    </ResponseField>
+    
+    <ResponseField name="nodepools" type="array">
+      Array of nodepool objects
+    </ResponseField>
+    
+    <ResponseField name="services_load_balancer_url" type="string">
+      Services load balancer URL
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<RequestExample>
+```bash cURL
+curl -X GET "https://api.ubicloud.com/project/{project_id}/location/eu-central-h1/kubernetes-cluster" \
+  -H "Authorization: Bearer $API_KEY"
+```
+</RequestExample>
+
+<ResponseExample>
+```json 200
+{
+  "count": 1,
+  "items": [
+    {
+      "id": "kcqxhqbg86sj0ng5e9ck5n191z",
+      "name": "my-k8s-cluster",
+      "location": "eu-central-h1",
+      "version": "1.28.0",
+      "display_state": "running",
+      "cp_node_count": 3,
+      "node_size": "standard-2",
+      "cp_vms": [],
+      "nodepools": [
+        {
+          "id": "knqxhqbg86sj0ng5e9ck5n191z",
+          "name": "default-pool",
+          "node_count": 3,
+          "node_size": "standard-4"
+        }
+      ],
+      "services_load_balancer_url": "https://k8s-lb.ubicloud.com"
+    }
+  ]
+}
+```
+</ResponseExample>

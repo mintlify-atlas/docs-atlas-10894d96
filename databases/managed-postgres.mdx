@@ -1,0 +1,442 @@
+---
+title: 'Managed PostgreSQL'
+description: 'High-availability PostgreSQL with automated backups and replication'
+---
+
+Ubicloud provides managed PostgreSQL databases with built-in high availability, automated backups, and read replicas. All databases use encrypted storage and TLS connections.
+
+## Creating a Database
+
+### Using the CLI
+
+```bash
+ubi pg location/db-name create [options]
+```
+
+**Options**:
+
+<ParamField path="flavor" type="string" default="standard">
+  Database flavor: `standard`, `paradedb`, or `lantern`
+</ParamField>
+
+<ParamField path="size" type="string" required>
+  Instance size (e.g., `standard-2`, `standard-4`)
+</ParamField>
+
+<ParamField path="storage-size" type="integer" required>
+  Storage size in GB (e.g., `128`, `256`, `512`)
+</ParamField>
+
+<ParamField path="version" type="string" default="17">
+  PostgreSQL version: `16`, `17`, or `18`
+</ParamField>
+
+<ParamField path="ha-type" type="string" default="none">
+  High availability: `none`, `async`, or `sync`
+</ParamField>
+
+**Example**:
+
+```bash
+ubi pg us-east/production-db create \
+  --size standard-4 \
+  --storage-size 256 \
+  --version 17 \
+  --ha-type async
+```
+
+### From CLI Source
+
+```ruby
+# From cli-commands/pg/post/create.rb:3-32
+UbiCli.on("pg").run_on("create") do
+  desc "Create a PostgreSQL database"
+
+  options("ubi pg location/pg-name create [options]", key: :pg_create) do
+    on("-f", "--flavor=type", Option::POSTGRES_FLAVOR_OPTIONS.keys, "flavor")
+    on("-h", "--ha-type=type", Option::POSTGRES_HA_OPTIONS.keys, "replication type")
+    on("-s", "--size=size", Option::POSTGRES_LEGACY_SIZE_OPTIONS.keys, "server size")
+    on("-S", "--storage-size=size", Option::POSTGRES_STORAGE_SIZE_OPTIONS.map(&:to_s), "storage size GB")
+    on("-v", "--version=version", Option::POSTGRES_VERSION_OPTIONS[PostgresResource::Flavor::STANDARD], "PostgreSQL version")
+    on("-c", "--pg-config=config", "postgres config (e.g. key1=value1,key2=value2)")
+    on("-u", "--pgbouncer-config=config", "pgbouncer config (e.g. key1=value1,key2=value2)")
+    on("-R", "--restrict-by-default", "restrict access by default (add firewall rules to allow access)")
+  end
+
+  run do |opts, cmd|
+    params = underscore_keys(opts[:pg_create])
+    pg_tags_to_hash(params, cmd)
+    params_to_hash(params, :pg_config, "config", cmd)
+    params_to_hash(params, :pgbouncer_config, "pgbouncer config", cmd)
+    id = sdk.postgres.create(location: @location, name: @name, **params).id
+    response("PostgreSQL database created with id: #{id}")
+  end
+end
+```
+
+## Database Architecture
+
+### Resource Model
+
+A PostgreSQL database consists of multiple components:
+
+```ruby
+# From model/postgres/postgres_resource.rb
+class PostgresResource < Sequel::Model
+  many_to_one :project
+  many_to_one :location
+  many_to_one :private_subnet
+  one_to_many :servers, class: :PostgresServer
+  one_to_one :representative_server  # Primary server
+  one_through_one :timeline, class: :PostgresTimeline
+  one_to_many :read_replicas, class: :PostgresResource
+  many_to_one :parent  # For read replicas
+  
+  # Columns:
+  #  name                        - Database name
+  #  target_vm_size              - Instance size (e.g., "standard-4")
+  #  target_storage_size_gib     - Storage size in GB
+  #  superuser_password          - Encrypted postgres password
+  #  ha_type                     - none, async, or sync
+  #  flavor                      - standard, paradedb, or lantern
+  #  target_version              - PostgreSQL version (16, 17, 18)
+  #  maintenance_window_start_at - Hour for maintenance (0-23)
+end
+```
+
+### High Availability Types
+
+```ruby
+# From postgres_resource.rb:520-524
+module HaType
+  NONE = "none"   # Single server
+  ASYNC = "async" # Asynchronous replication with 1 standby
+  SYNC = "sync"   # Synchronous replication with 1 standby
+end
+```
+
+<ParamField path="none" type="ha_type">
+  Single server with no replication. Suitable for development and testing.
+</ParamField>
+
+<ParamField path="async" type="ha_type">
+  One standby server with asynchronous replication. Provides high availability with minimal performance impact.
+</ParamField>
+
+<ParamField path="sync" type="ha_type">
+  One standby server with synchronous replication. Guarantees zero data loss but may impact write performance.
+</ParamField>
+
+## Connection Information
+
+### Connection String
+
+Get the database connection string:
+
+```bash
+ubi pg us-east/production-db show
+```
+
+**Output**:
+```
+Connection String: postgres://postgres:PASSWORD@production-db.ubid.hostname:5432/postgres?channel_binding=require
+```
+
+### From Source
+
+```ruby
+# From postgres_resource.rb:101-110
+def connection_string
+  URI::Generic.build2(
+    scheme: "postgres",
+    userinfo: "postgres:#{URI.encode_uri_component(superuser_password)}",
+    host: hostname,
+    port: 5432,
+    path: "/postgres",
+    query: "channel_binding=require"
+  ).to_s
+end
+```
+
+### Hostname Resolution
+
+```ruby
+# From postgres_resource.rb:87-95
+def hostname
+  if dns_zone
+    # v2 hostname includes UBID
+    return "#{name}.#{hostname_suffix}" if hostname_version == "v1"
+    "#{name}.#{ubid}.#{hostname_suffix}"
+  else
+    # Fallback to IP address
+    representative_server.vm.ip4_string
+  end
+end
+```
+
+## Server Configuration
+
+PostgreSQL servers are automatically configured based on VM resources:
+
+```ruby
+# From model/postgres/postgres_server.rb:34-70
+def configure_hash
+  configs = {
+    "listen_addresses" => "'*'",
+    "max_connections" => "500",
+    "superuser_reserved_connections" => "3",
+    "shared_buffers" => "#{vm.memory_gib * 1024 / 4}MB",  # 25% of RAM
+    "work_mem" => "#{[vm.memory_gib / 8, 1].max}MB",
+    "maintenance_work_mem" => "#{vm.memory_gib * 1024 / 16}MB",
+    "effective_cache_size" => "#{vm.memory_gib * 1024 * 3 / 4}MB",  # 75% of RAM
+    "max_wal_size" => "5GB",
+    "random_page_cost" => "1.1",  # Optimized for SSD
+    "effective_io_concurrency" => "200",
+    
+    # TLS Configuration
+    "ssl" => "on",
+    "ssl_min_protocol_version" => "TLSv1.3",
+    "ssl_ca_file" => "'/etc/ssl/certs/ca.crt'",
+    "ssl_cert_file" => "'/etc/ssl/certs/server.crt'",
+    "ssl_key_file" => "'/etc/ssl/certs/server.key'",
+    
+    # Extensions
+    "shared_preload_libraries" => "'pg_cron,pg_stat_statements'",
+    "cron.use_background_workers" => "on"
+  }
+end
+```
+
+### Memory Configuration
+
+<ParamField path="shared_buffers" type="memory">
+  Set to 25% of total RAM. PostgreSQL's main cache for data pages.
+</ParamField>
+
+<ParamField path="work_mem" type="memory">
+  Memory per operation (sort, hash). Set to 1/8 of RAM, minimum 1MB.
+</ParamField>
+
+<ParamField path="effective_cache_size" type="memory">
+  Estimated OS cache size (75% of RAM). Used by query planner.
+</ParamField>
+
+## Database States
+
+```ruby
+# From postgres_resource.rb:53-65
+def display_state
+  return "deleting" if destroying_set? || destroy_set? || strand.nil?
+
+  server_strand_label = representative_server.strand.label
+  return "unavailable" if server_strand_label == "unavailable"
+  return "restoring_backup" if server_strand_label == "initialize_database_from_backup"
+  return "replaying_wal" if ["wait_catch_up", "wait_synchronization"].include?(server_strand_label)
+  return "finalizing_restore" if server_strand_label == "wait_recovery_completion"
+  return "restarting" if server_strand_label == "restart"
+  return "running" if ["wait", "refresh_certificates", "refresh_dns_record"].include?(strand.label) && !initial_provisioning_set?
+
+  "creating"
+end
+```
+
+**States**:
+- `creating`: Database is being provisioned
+- `running`: Database is operational
+- `restoring_backup`: Restoring from backup
+- `replaying_wal`: Standby catching up with WAL
+- `restarting`: Database is restarting
+- `unavailable`: Server is not responding
+- `deleting`: Database is being deleted
+
+## Flavors
+
+### Standard PostgreSQL
+
+```ruby
+module Flavor
+  STANDARD = "standard"  # Stock PostgreSQL with common extensions
+  PARADEDB = "paradedb"  # Full-text search and analytics extensions
+  LANTERN = "lantern"    # Vector database capabilities
+end
+```
+
+### ParadeDB
+
+Extensions for analytics and search:
+
+```ruby
+# From postgres_server.rb:72-74
+if resource.flavor == PostgresResource::Flavor::PARADEDB
+  configs["shared_preload_libraries"] = "'pg_cron,pg_stat_statements,pg_analytics,pg_search'"
+end
+```
+
+### Lantern
+
+Vector database with external indexing:
+
+```ruby
+# From postgres_server.rb:74-82
+if resource.flavor == PostgresResource::Flavor::LANTERN
+  configs["shared_preload_libraries"] = "'pg_cron,pg_stat_statements,lantern_extras'"
+  configs["lantern.external_index_host"] = "'external-indexing.cloud.lantern.dev'"
+  configs["lantern.external_index_port"] = "443"
+  configs["lantern.external_index_secure"] = "true"
+end
+```
+
+## Storage Auto-Scaling
+
+Databases automatically scale storage when disk usage is high:
+
+```ruby
+# From postgres_resource.rb:237-299
+def handle_storage_auto_scale
+  disk_usage_percent = representative_server.vm.sshable.cmd(
+    "df --output=pcent /dat | tail -n 1"
+  ).strip.delete("%").to_i
+
+  # Thresholds:
+  # 80% - Warning email sent
+  # 85% - Second warning
+  # 90% - Auto-scaling triggered (if not canceled)
+  
+  return if disk_usage_percent < 80
+  return if storage_auto_scale_action_performed_90_set?
+
+  next_option = next_storage_auto_scale_option
+  
+  if disk_usage_percent < 90
+    send_storage_auto_scale_warning_notification(disk_usage_percent, next_option)
+  else
+    unless storage_auto_scale_canceled_set?
+      update(
+        target_vm_size: next_option["size"],
+        target_storage_size_gib: next_option["storage_size"]
+      )
+    end
+    send_storage_auto_scale_started_notification(disk_usage_percent, next_option)
+  end
+end
+```
+
+### Auto-Scaling Behavior
+
+<Steps>
+  <Step title="80% Usage - First Warning">
+    Email sent to project administrators:
+    
+    > Your database has reached 80% disk usage. When usage reaches 90%, storage will be automatically increased.
+  </Step>
+
+  <Step title="85% Usage - Second Warning">
+    Another warning email with escalating urgency.
+  </Step>
+
+  <Step title="90% Usage - Auto-Scale">
+    Storage is automatically increased to the next tier:
+    
+    - New server provisioned with larger storage
+    - Data replicated to new server
+    - Cutover during maintenance window (< 1 min downtime)
+  </Step>
+</Steps>
+
+<Warning>
+  Auto-scaling can be canceled before the new server is ready. Go to the database settings page to cancel if needed.
+</Warning>
+
+## Maintenance Windows
+
+Set a maintenance window for disruptive operations:
+
+```bash
+ubi pg us-east/production-db set-maintenance-window --hour 2
+```
+
+Maintenance windows are 2-hour blocks (e.g., 02:00-04:00 UTC).
+
+```ruby
+# From postgres_resource.rb:164-166
+def in_maintenance_window?
+  maintenance_window_start_at.nil? || 
+    (Time.now.utc.hour - maintenance_window_start_at) % 24 < MAINTENANCE_DURATION_IN_HOURS
+end
+
+MAINTENANCE_DURATION_IN_HOURS = 2
+```
+
+## Firewall Management
+
+Databases are protected by firewalls:
+
+```ruby
+# From postgres_resource.rb:169-176
+def customer_firewall
+  private_subnet.firewalls_dataset.first(name: "#{ubid}-firewall")
+end
+
+def internal_firewall
+  Firewall.first(project_id: Config.postgres_service_project_id, 
+                 name: "#{ubid}-internal-firewall")
+end
+```
+
+### Default Firewall Rules
+
+```ruby
+# From prog/postgres/postgres_resource_nexus.rb:78-84
+firewall.replace_firewall_rules([
+  {cidr: "0.0.0.0/0", port_range: Sequel.pg_range(5432..5432)},  # PostgreSQL
+  {cidr: "0.0.0.0/0", port_range: Sequel.pg_range(6432..6432)},  # PgBouncer
+  {cidr: "::/0", port_range: Sequel.pg_range(5432..5432)},
+  {cidr: "::/0", port_range: Sequel.pg_range(6432..6432)}
+])
+```
+
+Use `--restrict-by-default` when creating to start with an empty firewall.
+
+## PgBouncer Connection Pooling
+
+All databases include PgBouncer for connection pooling:
+
+```ruby
+# From postgres_server.rb:138
+pgbouncer_instances: (vm.vcpus / 2.0).ceil.clamp(1, 8)
+```
+
+**Configuration**:
+- Instances: 1 per 2 vCPUs (max 8)
+- Port: 6432
+- Pool mode: Transaction (default)
+
+## Upgrade Process
+
+Upgrade PostgreSQL version:
+
+```bash
+ubi pg us-east/production-db upgrade --version 18
+```
+
+```ruby
+# From postgres_resource.rb:219-228
+def upgrade_status
+  if upgrade_stage == "upgrade_failed"
+    "failed"
+  elsif target_version != version
+    "running"
+  else
+    "not_running"
+  end
+end
+
+def can_upgrade?
+  target_version.to_i < Option::POSTGRES_VERSION_OPTIONS[flavor].map(&:to_i).max
+end
+```
+
+## See Also
+
+- [Backups](/databases/backups) - Backup and restore operations
+- [Read Replicas](/databases/read-replicas) - Setting up read replicas

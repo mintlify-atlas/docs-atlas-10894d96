@@ -1,0 +1,544 @@
+---
+title: Locations
+description: How Ubicloud manages regions, data centers, and bare metal providers
+---
+
+## Overview
+
+A **Location** in Ubicloud represents a geographic region where cloud resources can be deployed. Locations abstract away the underlying bare metal provider (Hetzner, Leaseweb, AWS, etc.) and provide a consistent interface for resource allocation.
+
+<Info>
+Locations are the bridge between the logical cloud resources (VMs, databases) and the physical infrastructure (bare metal hosts).
+</Info>
+
+## Location Model
+
+From `model/location.rb`:
+
+```ruby
+class Location < Sequel::Model
+  many_to_one :project  # Optional: for private locations
+  one_to_one :location_credential  # Provider API credentials
+  
+  # Resources in this location
+  one_to_many :postgres_resources
+  one_to_many :firewalls
+  one_to_many :kubernetes_clusters
+  one_to_many :inference_endpoints
+  one_to_many :private_subnets
+  one_to_many :vms
+  one_to_many :vm_hosts
+end
+```
+
+### Database Schema
+
+From `model/location.rb:60`:
+
+```sql
+CREATE TABLE location (
+  id           uuid PRIMARY KEY,
+  display_name text NOT NULL,      -- "Hetzner Helsinki"
+  name         text NOT NULL,      -- "hetzner-hel1" (internal)
+  ui_name      text NOT NULL,      -- "hetzner-hel1" (URL-safe)
+  visible      boolean NOT NULL,   -- Show in UI?
+  provider     text NOT NULL,      -- "hetzner", "leaseweb", "aws"
+  project_id   uuid,               -- NULL for public, set for private
+  dns_suffix   text,               -- Optional DNS suffix
+  byoc         boolean NOT NULL DEFAULT false
+);
+
+-- Constraints
+CREATE UNIQUE INDEX location_project_id_display_name_uidx 
+  ON location (project_id, display_name);
+CREATE UNIQUE INDEX location_project_id_ui_name_uidx 
+  ON location (project_id, ui_name);
+```
+
+## Location Types
+
+### Public Locations
+
+Managed by Ubicloud, available to all users:
+
+```ruby
+# From model/location.rb - predefined location IDs
+HETZNER_FSN1_ID = "caa7a807-36c5-8420-a75c-f906839dad71"
+HETZNER_HEL1_ID = "1f214853-0bc4-8020-b910-dffb867ef44f"
+LEASEWEB_WDC02_ID = "e0865080-9a3d-8020-a812-f5817c7afe7f"
+GITHUB_RUNNERS_ID = "6b9ef786-b842-8420-8c65-c25e3d4bdf3d"
+
+# UBIDs for reference
+HETZNER_FSN1_UBID = "10saktg1sprp3mxefj1m3kppq2"
+HETZNER_HEL1_UBID = "103wgmgmrbrj0q48dzyw6fvt4z"
+LEASEWEB_WDC02_UBID = "10w235104t7p1n09fb0bwfbz7z"
+GITHUB_RUNNERS_UBID = "10defff1nr8a2hhjw4qhx9ffkt"
+```
+
+### Private Locations (BYOC)
+
+Bring Your Own Cloud - project-specific locations:
+
+```ruby
+# Create a private location
+Location.create(
+  project_id: project.id,
+  name: "my-datacenter-us1",
+  display_name: "My Data Center US-1",
+  ui_name: "my-datacenter-us1",
+  visible: false,  # Only visible to this project
+  provider: "hetzner",
+  byoc: true
+)
+```
+
+<Note>
+Private locations allow enterprises to run Ubicloud on their own bare metal infrastructure while using the managed control plane.
+</Note>
+
+## Supported Providers
+
+Ubicloud supports multiple bare metal providers through a provider abstraction layer.
+
+### Provider Types
+
+| Provider | Type | Use Case |
+|----------|------|----------|
+| **Hetzner** | Dedicated servers | EU regions, cost-effective |
+| **Leaseweb** | Dedicated servers | US regions, enterprise SLAs |
+| **AWS** | Bare metal instances | Global reach, hybrid cloud |
+| **Custom** | Any provider | BYOC, on-premises |
+
+### Provider Credentials
+
+From `model/location.rb:10`:
+
+```ruby
+one_to_one :location_credential, key: :id
+
+class LocationCredential < Sequel::Model
+  # Encrypted credentials for provider API
+  # e.g., Hetzner Robot API, AWS IAM
+end
+```
+
+### Provider Detection
+
+From `model/location.rb:55`:
+
+```ruby
+def aws?
+  provider == "aws"
+end
+```
+
+## Location Visibility
+
+### Dataset Methods for Filtering
+
+From `model/location.rb:26`:
+
+```ruby
+dataset_module do
+  def for_project(project_id)
+    where(Sequel[project_id: project_id] | {project_id: nil})
+  end
+  
+  def visible_or_for_project(project_id, project_ff_visible_locations)
+    where(
+      Sequel.|(
+        [project_id: project_id],
+        {project_id: nil, visible: true},
+        name: project_ff_visible_locations || []
+      )
+    )
+  end
+end
+```
+
+### Checking Visibility
+
+From `model/location.rb:42`:
+
+```ruby
+def visible_or_for_project?(proj_id, project_ff_visible_locations)
+  (visible && project_id.nil?) ||  # Public location
+    project_id == proj_id ||        # Private location owned by project
+    project_ff_visible_locations&.include?(name)  # Feature flag access
+end
+```
+
+## Host Management
+
+Locations contain VM hosts (bare metal servers).
+
+### Cloudifying a Host
+
+From README.md and `prog/vm/host_nexus.rb`:
+
+```bash
+# Via docker (managed platform)
+docker exec -it ubicloud-app ./demo/cloudify_server
+
+# Enter hostname/IP: 192.0.2.10
+# Enter provider: hetzner
+# Enter location: hetzner-fsn1
+```
+
+This triggers:
+
+```ruby
+Prog::Vm::HostNexus.assemble(
+  sshable_hostname: "192.0.2.10",
+  location_id: Location::HETZNER_FSN1_ID,
+  provider_name: "hetzner",
+  server_identifier: "server-abc123",
+  default_boot_images: ["ubuntu-noble", "ubuntu-jammy"]
+)
+```
+
+### Host Allocation
+
+When a VM is created, Ubicloud selects a host in the target location:
+
+```ruby
+# From allocation logic
+available_hosts = VmHost
+  .where(location_id: location.id)
+  .where(allocation_state: "accepting")
+  .where { (total_cores - used_cores) >= requested_cores }
+  .where { (total_mem_gib - used_mem_gib) >= requested_memory }
+  .order(:used_cores)  # Prefer less-loaded hosts
+  .first
+```
+
+## Location-Specific Resources
+
+### PostgreSQL Locations
+
+From `model/location.rb:36`:
+
+```ruby
+def self.postgres_locations
+  where(name: ["hetzner-fsn1", "leaseweb-wdc02"])
+    .or(provider: "aws", project_id: nil)
+    .all
+end
+```
+
+<Info>
+Not all locations support all services. PostgreSQL is currently available in specific locations with appropriate storage infrastructure.
+</Info>
+
+### Private Subnets
+
+Each location can have isolated private networks:
+
+```ruby
+# Create subnet in a specific location
+Prog::Vnet::SubnetNexus.assemble(
+  project_id,
+  name: "prod-network",
+  location_id: Location::HETZNER_FSN1_ID
+)
+```
+
+## Location Metadata
+
+### Display Names vs Internal Names
+
+| Field | Purpose | Example |
+|-------|---------|----------|
+| `name` | Internal identifier, stable | `hetzner-fsn1` |
+| `display_name` | Human-readable | `Hetzner Falkenstein` |
+| `ui_name` | URL-safe identifier | `hetzner-fsn1` |
+
+### DNS Suffixes
+
+From schema:
+
+```ruby
+dns_suffix: text  # Optional DNS suffix for resources
+```
+
+Example:
+- Location: `my-datacenter`
+- DNS suffix: `.internal.example.com`
+- VM DNS: `vm-abc.internal.example.com`
+
+## Capacity Management
+
+### Finding Default Location
+
+From `model/project.rb:73` (referenced from Project):
+
+```ruby
+def default_location
+  # Find location with most available capacity
+  location_max_capacity = DB[:vm_host]
+    .join(:location, id: :location_id)
+    .where(allocation_state: "accepting")
+    .select_group(:location_id)
+    .reverse { sum(total_cores - used_cores) }
+    .single_value
+  
+  cond = location_max_capacity ? 
+    {id: location_max_capacity} : {visible: true}
+  Location[cond].display_name
+end
+```
+
+### Capacity Metrics
+
+For each location, track:
+
+```sql
+SELECT 
+  l.display_name,
+  COUNT(vh.id) as total_hosts,
+  SUM(vh.total_cores) as total_cores,
+  SUM(vh.used_cores) as used_cores,
+  SUM(vh.total_cores - vh.used_cores) as available_cores,
+  SUM(vh.total_mem_gib) as total_memory_gib,
+  SUM(vh.total_mem_gib - vh.used_mem_gib) as available_memory_gib,
+  COUNT(v.id) as total_vms
+FROM location l
+JOIN vm_host vh ON vh.location_id = l.id
+LEFT JOIN vm v ON v.vm_host_id = vh.id
+GROUP BY l.id, l.display_name;
+```
+
+## Location Lifecycle
+
+### Creating a Location
+
+```ruby
+# Public location (admin only)
+Location.create(
+  name: "provider-region1",
+  display_name: "Provider Region 1",
+  ui_name: "provider-region1",
+  visible: true,
+  provider: "hetzner",
+  project_id: nil
+)
+
+# Private location (project-scoped)
+Location.create(
+  name: "my-dc-1",
+  display_name: "My Data Center 1",
+  ui_name: "my-dc-1",
+  visible: false,
+  provider: "custom",
+  project_id: project.id,
+  byoc: true
+)
+```
+
+### Adding Credentials
+
+```ruby
+# For Hetzner
+LocationCredential.create(
+  id: location.id,
+  username: hetzner_username,
+  password: hetzner_password  # Encrypted
+)
+
+# For AWS
+LocationCredential.create(
+  id: location.id,
+  access_key_id: aws_access_key,
+  secret_access_key: aws_secret  # Encrypted
+)
+```
+
+### Checking Resources
+
+From `model/location.rb:50`:
+
+```ruby
+def has_resources?
+  !postgres_resources_dataset.empty?
+end
+```
+
+<Note>
+Currently, `has_resources?` only checks PostgreSQL resources for private locations. This may expand to other resource types in the future.
+</Note>
+
+### Location Paths
+
+From `model/location.rb:46`:
+
+```ruby
+def path
+  "/private-location/#{ui_name}"
+end
+```
+
+Private locations are accessible at:
+- Web Console: `https://console.ubicloud.com/private-location/<ui-name>`
+- API: `https://api.ubicloud.com/private-location/<ui-name>`
+
+## Multi-Region Architecture
+
+```mermaid
+graph TB
+    subgraph "Control Plane (Single Region)"
+        CP[Ubicloud Control Plane]
+        DB[(PostgreSQL)]
+        CP --> DB
+    end
+    
+    subgraph "Location: Hetzner FSN1 (Germany)"
+        FSN1_H1[Host 1]
+        FSN1_H2[Host 2]
+        FSN1_VM1[VMs]
+        FSN1_VM2[VMs]
+        
+        FSN1_H1 --> FSN1_VM1
+        FSN1_H2 --> FSN1_VM2
+    end
+    
+    subgraph "Location: Leaseweb WDC02 (US)"
+        WDC_H1[Host 1]
+        WDC_H2[Host 2]
+        WDC_VM1[VMs]
+        WDC_VM2[VMs]
+        
+        WDC_H1 --> WDC_VM1
+        WDC_H2 --> WDC_VM2
+    end
+    
+    subgraph "Location: Private (On-Prem)"
+        PRIV_H1[Host 1]
+        PRIV_VM1[VMs]
+        
+        PRIV_H1 --> PRIV_VM1
+    end
+    
+    CP -.SSH.-> FSN1_H1
+    CP -.SSH.-> FSN1_H2
+    CP -.SSH.-> WDC_H1
+    CP -.SSH.-> WDC_H2
+    CP -.SSH.-> PRIV_H1
+```
+
+## Region Selection Strategies
+
+### Latency-Based
+
+```ruby
+# Find closest location to user
+def closest_location(user_ip)
+  # Use GeoIP to determine user location
+  user_coords = GeoIP.lookup(user_ip)
+  
+  # Calculate distance to each location
+  locations = Location.where(visible: true).all
+  locations.min_by { |loc|
+    distance(user_coords, loc.coordinates)
+  }
+end
+```
+
+### Capacity-Based
+
+```ruby
+# Find location with most capacity
+def location_with_capacity(vcpus_needed, memory_needed)
+  Location.where(visible: true)
+    .join(:vm_host, location_id: :id)
+    .where(allocation_state: "accepting")
+    .group(:location_id)
+    .having { sum(total_cores - used_cores) >= vcpus_needed }
+    .having { sum(total_mem_gib - used_mem_gib) >= memory_needed }
+    .order(Sequel.desc(sum(total_cores - used_cores)))
+    .first
+end
+```
+
+### Cost-Based
+
+```ruby
+# Different locations may have different pricing
+def cheapest_location(resource_type)
+  Location.where(visible: true)
+    .join(:billing_rate, location: :name)
+    .where(resource_type: resource_type)
+    .order(:unit_price)
+    .first
+end
+```
+
+## Example Usage
+
+### List Available Locations
+
+```ruby
+# For a specific project
+project = Project["project-ubid"]
+locations = Location.visible_or_for_project(
+  project.id,
+  project.get_ff_visible_locations
+)
+
+locations.each do |loc|
+  puts "#{loc.display_name} (#{loc.provider})"
+end
+```
+
+### Create VM in Specific Location
+
+```ruby
+# Choose location
+location = Location.first(name: "hetzner-fsn1")
+
+# Create VM
+vm = Prog::Vm::Nexus.assemble(
+  ssh_public_key,
+  project_id: project.id,
+  name: "app-server",
+  size: "standard-2",
+  location_id: location.id,  # Specify location
+  boot_image: "ubuntu-noble"
+).subject
+
+puts "VM created in #{location.display_name}"
+```
+
+### Check Location Capacity
+
+```ruby
+location = Location["location-ubid"]
+
+# Query hosts in location
+hosts = location.vm_hosts_dataset.where(allocation_state: "accepting")
+
+total_cores = hosts.sum(:total_cores)
+used_cores = hosts.sum(:used_cores)
+available = total_cores - used_cores
+
+puts "#{location.display_name}: #{available}/#{total_cores} cores available"
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Architecture" icon="diagram-project" href="/concepts/architecture">
+    Understand how Locations fit into the overall architecture
+  </Card>
+  
+  <Card title="Projects" icon="folder" href="/concepts/projects">
+    Learn how Projects use Locations to organize resources
+  </Card>
+  
+  <Card title="VM Hosts" icon="server" href="/concepts/vm-hosts">
+    Deep dive into bare metal host management within Locations
+  </Card>
+  
+  <Card title="Networking" icon="network-wired" href="/networking">
+    See how networking works across multiple Locations
+  </Card>
+</CardGroup>

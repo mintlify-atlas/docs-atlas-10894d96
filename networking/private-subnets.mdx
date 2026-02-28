@@ -1,0 +1,182 @@
+---
+title: Private Subnets
+description: Create isolated private networks with IPsec encryption
+---
+
+Private subnets provide secure, isolated networking for your VMs using encrypted IPsec tunnels. Each subnet supports both IPv4 and IPv6 in a dual-stack configuration.
+
+## Overview
+
+Ubicloud uses IPsec tunneling to establish encrypted and private network environments. Each customer's VMs operate in their own networking namespace for enhanced isolation and security.
+
+### Key Features
+
+- **IPsec Encryption**: All traffic between VMs in a private subnet is encrypted using IPsec tunnels
+- **Dual-Stack Support**: Native IPv4 and IPv6 addressing
+- **Network Isolation**: Each customer operates in isolated network namespaces
+- **Subnet Peering**: Connect multiple private subnets together
+- **Automatic IP Assignment**: Random private IP allocation from RFC 1918 ranges
+
+## Private IP Ranges
+
+Ubicloud allocates private subnets from standard RFC 1918 address ranges:
+
+- `10.0.0.0/8`
+- `172.16.0.0/12`
+- `192.168.0.0/16`
+
+<Note>
+Certain ranges are reserved: `172.16.0.0/16`, `172.17.0.0/16`, and `172.18.0.0/16` are blocked to avoid conflicts with Docker networking.
+</Note>
+
+### Subnet Sizing
+
+The default subnet prefix length is `/26`, but you can create subnets ranging from `/16` to `/26`.
+
+**Reserved Addresses**: The first 4 and last 1 IP addresses in each subnet are reserved:
+- Network address (routing)
+- 3 addresses reserved for future use
+- Broadcast address (last address)
+
+## Creating a Private Subnet
+
+<CodeGroup>
+```bash CLI
+ubi ps location/subnet-name create
+
+# Create with a firewall
+ubi ps us-east/my-subnet create --firewall-id fw-name
+```
+
+```bash List Subnets
+ubi ps list
+# Columns: location, name, id, net4, net6
+```
+</CodeGroup>
+
+The subnet will be created in the specified location with automatically assigned IPv4 and IPv6 CIDR blocks.
+
+## Connecting Subnets
+
+You can peer two private subnets to allow communication between VMs in different subnets.
+
+```bash
+# Connect subnet-a to subnet-b
+ubi ps location/subnet-a connect subnet-b
+
+# Disconnect subnets
+ubi ps location/subnet-a disconnect subnet-b
+```
+
+<Warning>
+A private subnet cannot connect to itself. Subnet connections are bidirectional.
+</Warning>
+
+## IPsec Tunnel Architecture
+
+When VMs in a private subnet communicate, Ubicloud automatically establishes IPsec tunnels between network interfaces (NICs):
+
+- Each NIC gets a unique encryption key (stored encrypted at rest)
+- Tunnels are created between source and destination NICs
+- Keys are automatically rotated via the `rekey_nic_tunnel` process
+- All tunnel traffic is encrypted in transit
+
+From the source code at model/ipsec_tunnel.rb:17-20:
+
+```ruby
+class IpsecTunnel < Sequel::Model
+  many_to_one :src_nic, class: :Nic
+  many_to_one :dst_nic, class: :Nic
+end
+```
+
+## IP Address Allocation
+
+### IPv4 Allocation
+
+For subnets `/24` or smaller:
+- Excludes first 4 and last 1 addresses
+- Random offset within available range
+
+For larger subnets (e.g., `/16`):
+- Uses full available range without subtracting reserved IPs
+- Assigns up to `/24` blocks per VM
+
+### IPv6 Allocation
+
+Each NIC receives:
+- A `/79` subnet from the parent IPv6 range
+- Random assignment to avoid collisions
+- Dual-stack configuration with ephemeral addresses
+
+## Network Interface Details
+
+Each VM's NIC (Network Interface Card) in a private subnet has:
+
+- **MAC Address**: Unique hardware address
+- **Private IPv4**: From the subnet's CIDR range
+- **Private IPv6**: From the subnet's IPv6 range
+- **Encryption Key**: For IPsec tunnel encryption
+- **State**: `initializing`, `creating`, or `active`
+
+From model/nic.rb:5-9:
+
+```ruby
+class Nic < Sequel::Model
+  many_to_one :private_subnet
+  many_to_one :vm
+  one_to_many :src_ipsec_tunnels
+  one_to_many :dst_ipsec_tunnels
+end
+```
+
+## Managing Private Subnets
+
+<CodeGroup>
+```bash Show Details
+ubi ps location/subnet-name show
+```
+
+```bash Rename Subnet
+ubi ps location/old-name rename new-name
+```
+
+```bash Delete Subnet
+ubi ps location/subnet-name destroy
+```
+</CodeGroup>
+
+<Warning>
+Deleting a private subnet will remove all associated IPsec tunnels and disconnect attached VMs. Ensure no resources depend on the subnet before deletion.
+</Warning>
+
+## Automatic Cleanup
+
+Private subnets support automatic cleanup. If a subnet:
+- Has the default naming pattern (`{ubid}-subnet`)
+- Has no remaining VMs or NICs
+- Has no attached firewalls
+
+It will be automatically destroyed when the last VM is removed.
+
+From model/private_subnet.rb:157-159:
+
+```ruby
+if name == "#{ubid}-subnet" && remaining_nics.empty? && firewalls_dataset.empty?
+  incr_destroy
+end
+```
+
+## Best Practices
+
+1. **Plan Your CIDR Blocks**: Choose subnet sizes that accommodate future growth
+2. **Use Descriptive Names**: Rename subnets from default names for easier management
+3. **Attach Firewalls**: Always configure firewall rules to control traffic
+4. **Monitor Connections**: Track which subnets are peered together
+5. **Regular Key Rotation**: The system automatically handles IPsec key rotation
+
+## Related Resources
+
+- [Firewalls](/networking/firewalls) - Control traffic with nftables-based rules
+- [Load Balancers](/networking/load-balancers) - Distribute traffic across VMs
+- [IPv4/IPv6 Support](/networking/ipv4-ipv6) - Dual-stack networking details

@@ -1,0 +1,550 @@
+---
+title: 'API Key Management'
+description: 'Manage API keys for authentication and access control'
+---
+
+## Overview
+
+Ubicloud uses API keys for programmatic authentication across different services. API keys can be used as personal access tokens for the API or as inference endpoint authentication tokens.
+
+## API Key Model
+
+API keys are stored with encrypted values and support ABAC integration:
+
+```ruby
+class ApiKey < Sequel::Model
+  many_to_one :project, read_only: true
+  
+  plugin ResourceMethods, encrypted_columns: :key
+  include SubjectTag::Cleanup  # For personal access tokens
+  include ObjectTag::Cleanup   # For inference tokens
+end
+```
+
+### Attributes
+
+| Attribute | Type | Description |
+|-----------|------|-------------|
+| `id` | UUID | Unique identifier |
+| `ubid` | String | Human-readable ID (also used as `name`) |
+| `key` | String | Encrypted 32-character alphanumeric key |
+| `owner_table` | String | Either `"accounts"` or `"project"` |
+| `owner_id` | UUID | ID of the owning account or project |
+| `used_for` | String | Either `"api"` or `"inference_endpoint"` |
+| `project_id` | UUID | Associated project |
+| `is_valid` | Boolean | Whether the key is currently active |
+| `created_at` | Timestamp | Key creation time |
+| `updated_at` | Timestamp | Last modification time |
+
+## Types of API Keys
+
+### Personal Access Tokens
+
+Used for API authentication, owned by user accounts:
+
+```ruby
+api_key = ApiKey.create_personal_access_token(account, project: project)
+```
+
+Characteristics:
+- `owner_table`: `"accounts"`
+- `owner_id`: Account UUID
+- `used_for`: `"api"`
+- Can be used as subjects in ABAC via `SubjectTag::Cleanup`
+
+### Inference API Keys
+
+Used for authenticating to AI inference endpoints, owned by projects:
+
+```ruby
+api_key = ApiKey.create_inference_api_key(project)
+```
+
+Characteristics:
+- `owner_table`: `"project"`
+- `owner_id`: Project UUID
+- `used_for`: `"inference_endpoint"`
+- Can be used as objects in ABAC via `ObjectTag::Cleanup`
+
+## Creating API Keys
+
+### Key Generation
+
+Keys are automatically generated using secure random generation:
+
+```ruby
+def self.random_key
+  SecureRandom.alphanumeric(32)
+end
+
+def before_validation
+  if new?
+    self.key ||= ApiKey.random_key
+    unless %w[project accounts].include?(owner_table)
+      fail "Invalid owner_table: #{owner_table}"
+    end
+  end
+  super
+end
+```
+
+<Info>
+Generated keys are 32 alphanumeric characters (letters and numbers only).
+</Info>
+
+### Via CLI
+
+Create an inference API key:
+
+```bash
+ubi ai api-key create
+```
+
+Response:
+```
+Created inference API key with id:et8vw2vcw4vxby1gzgt96p5d2 key:AbCdEfGhIjKlMnOpQrStUvWxYz123456
+```
+
+<Note>
+The key value is only displayed once during creation. Store it securely - it cannot be retrieved later.
+</Note>
+
+### Programmatically
+
+```ruby
+# For API access
+api_token = ApiKey.create_personal_access_token(
+  current_account,
+  project: current_project
+)
+
+# For inference endpoints
+inference_key = ApiKey.create_inference_api_key(current_project)
+
+# Access the generated key
+puts "Your key: #{inference_key.key}"
+```
+
+## Using API Keys
+
+### API Authentication
+
+Personal access tokens authenticate API requests:
+
+```bash
+curl -X GET https://api.ubicloud.com/project/vm \
+  -H "Authorization: Bearer AbCdEfGhIjKlMnOpQrStUvWxYz123456"
+```
+
+### Inference Endpoint Authentication
+
+Inference API keys authenticate requests to AI endpoints:
+
+```bash
+curl -X POST https://endpoint.ai.ubicloud.com/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer AbCdEfGhIjKlMnOpQrStUvWxYz123456" \
+  -d '{
+    "model": "meta-llama/Meta-Llama-3-8B",
+    "messages": [{"role": "user", "content": "Hello!"}]
+  }'
+```
+
+## Key Rotation
+
+Rotate an API key to generate a new value:
+
+```ruby
+api_key.rotate
+# Returns the new key value
+```
+
+Implementation:
+
+```ruby
+def rotate
+  new_key = ApiKey.random_key
+  update(key: new_key, updated_at: Time.now)
+end
+```
+
+<Steps>
+  <Step title="Generate new key">
+    Create a fresh 32-character alphanumeric key using SecureRandom
+  </Step>
+  <Step title="Update database">
+    Atomically update the encrypted key and timestamp
+  </Step>
+  <Step title="Propagate changes">
+    For inference keys, changes propagate to gateways on the next ping (~120s)
+  </Step>
+</Steps>
+
+<Info>
+After rotation, the old key is immediately invalid. Update all services using the key.
+</Info>
+
+## Access Control Integration
+
+API keys participate in ABAC as both subjects and objects.
+
+### As Subjects (Personal Access Tokens)
+
+Personal access tokens can be granted permissions:
+
+```ruby
+# Add token to a subject tag
+subject_tag = SubjectTag.create(project_id: project.id, name: "api-users")
+subject_tag.add_member(api_key.id)
+
+# Grant specific permissions
+AccessControlEntry.create(
+  project_id: project.id,
+  subject_id: api_key.id,
+  action_id: view_action.id,
+  object_id: vm_tag.id
+)
+```
+
+### As Objects (Inference API Keys)
+
+Inference API keys can be protected by ABAC:
+
+```ruby
+# Create object tag for sensitive endpoints
+sensitive_keys = ObjectTag.create(project_id: project.id, name: "sensitive-api-keys")
+sensitive_keys.add_member(inference_api_key.id)
+
+# Restrict who can manage these keys
+AccessControlEntry.create(
+  project_id: project.id,
+  subject_id: admin_tag.id,
+  action_id: delete_action.id,
+  object_id: sensitive_keys.id
+)
+```
+
+### Unrestricted vs Restricted Access
+
+Control whether a token has full project access:
+
+```ruby
+# Grant unrestricted access (Admin role)
+api_key.unrestrict_token_for_project(project.id)
+
+# Remove unrestricted access
+api_key.restrict_token_for_project(project.id)
+
+# Check token status
+if api_key.unrestricted_token_for_project?(project.id)
+  puts "Token has full admin access"
+else
+  puts "Token has restricted access"
+end
+```
+
+Implementation:
+
+```ruby
+def unrestrict_token_for_project(project_id)
+  # Remove any existing ACEs
+  AccessControlEntry.where(project_id: project_id, subject_id: id).destroy
+  
+  # Add to Admin subject tag
+  DB[:applied_subject_tag]
+    .insert_ignore
+    .insert(subject_id: id, tag_id: SubjectTag.where(project_id: project_id, name: "Admin").select(:id))
+end
+
+def restrict_token_for_project(project_id)
+  # Remove from Admin subject tag
+  unrestricted_project_access_dataset(project_id).delete
+end
+
+def unrestricted_token_for_project?(project_id)
+  !unrestricted_project_access_dataset(project_id).empty?
+end
+
+private
+
+def unrestricted_project_access_dataset(project_id)
+  DB[:applied_subject_tag]
+    .where(subject_id: id, tag_id: SubjectTag.where(project_id: project_id, name: "Admin").select(:id))
+end
+```
+
+## Resource Paths
+
+API keys have different URL paths based on their purpose:
+
+```ruby
+def path
+  if used_for == "api"
+    "/token/#{ubid}/access-control"
+  else # inference_endpoint
+    "/inference-api-key/#{ubid}"
+  end
+end
+```
+
+Examples:
+- Personal access token: `/token/et8vw2vcw4vxby1gzgt96p5d2/access-control`
+- Inference API key: `/inference-api-key/et8vw2vcw4vxby1gzgt96p5d2`
+
+## Project Association
+
+Retrieve the project ID for a personal access token:
+
+```ruby
+project_id = ApiKey.project_id_for_personal_access_token(api_key_id)
+```
+
+This is useful for authorization checks when only the key ID is known.
+
+## Name Aliasing
+
+The UBID serves as the API key's name:
+
+```ruby
+alias_method :name, :ubid
+
+puts api_key.name  # Returns the UBID, e.g., "et8vw2vcw4vxby1gzgt96p5d2"
+```
+
+## Listing API Keys
+
+List all API keys for a project:
+
+```ruby
+# All API keys
+project.api_keys
+
+# Only inference keys
+project.api_keys.where(used_for: "inference_endpoint", is_valid: true)
+
+# Only personal access tokens
+project.api_keys.where(used_for: "api", is_valid: true)
+```
+
+### Via CLI
+
+```bash
+ubi ai api-key list
+```
+
+## Invalidating Keys
+
+Mark a key as invalid without deleting it:
+
+```ruby
+api_key.update(is_valid: false)
+```
+
+This preserves the key record for audit purposes while preventing its use.
+
+## Deleting API Keys
+
+Delete an API key permanently:
+
+```ruby
+api_key.destroy
+```
+
+The included cleanup modules ensure all related records are removed:
+
+```ruby
+module SubjectTag::Cleanup
+  def before_destroy
+    AccessControlEntry.where(subject_id: id).destroy
+    DB[:applied_subject_tag].where(subject_id: id).delete
+    super
+  end
+end
+
+module ObjectTag::Cleanup
+  def before_destroy
+    AccessControlEntry.where(object_id: id).destroy
+    DB[:applied_object_tag].where(object_id: id).delete
+    super
+  end
+end
+```
+
+<Steps>
+  <Step title="Remove ACEs">
+    Delete all access control entries referencing the key
+  </Step>
+  <Step title="Remove tag associations">
+    Delete entries from applied_subject_tag and applied_object_tag
+  </Step>
+  <Step title="Delete record">
+    Remove the API key record from the database
+  </Step>
+</Steps>
+
+### Via CLI
+
+```bash
+ubi ai api-key destroy <key-id>
+```
+
+<Note>
+Deleting a key immediately revokes access. In-flight requests using the key will fail.
+</Note>
+
+## Security Considerations
+
+### Encryption at Rest
+
+Keys are encrypted in the database:
+
+```ruby
+plugin ResourceMethods, encrypted_columns: :key
+```
+
+The `key` column is automatically encrypted before storage and decrypted on retrieval.
+
+### Hashing for Validation
+
+Inference gateways receive only SHA-256 hashes of keys:
+
+```ruby
+api_keys: project.api_keys
+  .select { |k| k.used_for == "inference_endpoint" && k.is_valid }
+  .map { |k| Digest::SHA2.hexdigest(k.key) }
+```
+
+This prevents key exposure even if gateway memory is compromised.
+
+### Transport Security
+
+Keys must only be transmitted over TLS:
+
+```bash
+# Good - HTTPS
+curl -X GET https://api.ubicloud.com/... \
+  -H "Authorization: Bearer $KEY"
+
+# Bad - HTTP (never do this)
+curl -X GET http://api.ubicloud.com/... \
+  -H "Authorization: Bearer $KEY"
+```
+
+### Key Exposure
+
+Preventing accidental exposure:
+
+```ruby
+# Good - store in environment variable
+api_key = ENV['UBICLOUD_API_KEY']
+
+# Bad - hardcode in source
+api_key = "AbCdEfGhIjKlMnOpQrStUvWxYz123456"
+
+# Good - use secrets management
+api_key = vault.read('secret/ubicloud/api-key')
+
+# Bad - commit to version control
+echo "API_KEY=AbCdEf..." >> .env
+git add .env
+```
+
+## Owner Validation
+
+Keys can only be owned by valid entities:
+
+```ruby
+def before_validation
+  if new?
+    self.key ||= ApiKey.random_key
+    unless %w[project accounts].include?(owner_table)
+      fail "Invalid owner_table: #{owner_table}"
+    end
+  end
+  super
+end
+```
+
+Valid owner types:
+- `"accounts"` - For personal access tokens
+- `"project"` - For inference API keys
+
+## Querying by Owner
+
+Find all keys owned by an entity:
+
+```ruby
+# Keys owned by an account
+account_keys = ApiKey.where(owner_table: "accounts", owner_id: account.id)
+
+# Keys owned by a project
+project_keys = ApiKey.where(owner_table: "project", owner_id: project.id)
+
+# All keys in a project (regardless of owner)
+all_project_keys = ApiKey.where(project_id: project.id)
+```
+
+Index for efficient lookups:
+
+```ruby
+# Indexes:
+#  api_key_owner_table_owner_id_index | btree (owner_table, owner_id)
+```
+
+## Troubleshooting
+
+### Key Not Working
+
+1. **Verify key is valid**:
+   ```ruby
+   api_key.is_valid  # Should be true
+   ```
+
+2. **Check project association**:
+   ```ruby
+   api_key.project_id == expected_project_id
+   ```
+
+3. **Confirm correct usage**:
+   ```ruby
+   api_key.used_for  # Should match your use case
+   ```
+
+4. **Test key format**:
+   ```ruby
+   api_key.key.length == 32  # Should be true
+   api_key.key.match?(/^[a-zA-Z0-9]{32}$/)  # Should be true
+   ```
+
+### Access Denied
+
+1. **Check if unrestricted**:
+   ```ruby
+   api_key.unrestricted_token_for_project?(project.id)
+   ```
+
+2. **Review ACEs**:
+   ```ruby
+   AccessControlEntry.where(subject_id: api_key.id).all
+   ```
+
+3. **Check subject tag membership**:
+   ```ruby
+   DB[:applied_subject_tag].where(subject_id: api_key.id).all
+   ```
+
+### Key Rotation Not Taking Effect
+
+For inference endpoints, key updates propagate via the ping mechanism:
+
+```ruby
+# Replicas ping every 120 seconds
+nap 120
+
+# Verify new key hash is propagated
+replica_projects = vm.sshable.cmd_json(...)["projects"]
+expected_hash = Digest::SHA2.hexdigest(api_key.key)
+replica_projects.any? { |p| p["api_keys"].include?(expected_hash) }
+```
+
+Allow up to 2 minutes for the new key to become active.

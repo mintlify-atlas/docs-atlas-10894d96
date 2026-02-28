@@ -1,0 +1,404 @@
+---
+title: 'AI Inference Commands'
+description: 'Manage AI inference API keys with the Ubicloud CLI'
+icon: 'brain'
+---
+
+## Overview
+
+Manage API keys for Ubicloud AI inference services. These keys provide access to hosted AI models for inference workloads.
+
+## API Key Management
+
+### List API Keys
+
+List all inference API keys:
+
+```bash
+ubi ai api-key list
+```
+
+<ParamField path="--no-headers" type="flag">
+  Don't display column headers in output.
+</ParamField>
+
+**Output columns:**
+- `id` - Key identifier
+- `key` - API key value
+
+### Create API Key
+
+Create a new inference API key:
+
+```bash
+ubi ai api-key create
+```
+
+This generates a new API key for accessing AI inference services.
+
+**Output:**
+```
+Created inference API key with id:iak-xxx key:ubiai_xxxxxxxxxx
+```
+
+<Note>
+Save the API key immediately - it cannot be retrieved later. Only the key ID will be visible in future listings.
+</Note>
+
+### Examples
+
+<CodeGroup>
+```bash Create Key
+# Create new API key
+ubi ai api-key create
+
+# Save to environment variable
+export UBICLOUD_AI_KEY=$(ubi ai api-key create | grep -oP 'key:\K.*')
+```
+
+```bash Create and Save
+# Create and save to file
+ubi ai api-key create > ai-key.txt
+cat ai-key.txt
+```
+
+```bash Multiple Keys
+# Create separate keys for different environments
+ubi ai api-key create  # Production
+ubi ai api-key create  # Staging
+ubi ai api-key create  # Development
+```
+</CodeGroup>
+
+### Show API Key Details
+
+Display information about an API key:
+
+```bash
+ubi ai api-key iak-id show [options]
+```
+
+<ParamField path="iak-id" type="string" required>
+  API key ID.
+</ParamField>
+
+<ParamField path="-f, --fields" type="string">
+  Comma-separated list of fields to display.
+</ParamField>
+
+### Example
+
+```bash
+ubi ai api-key iak-abc123 show
+```
+
+### Delete API Key
+
+Revoke and delete an inference API key:
+
+```bash
+ubi ai api-key iak-id destroy
+```
+
+<ParamField path="iak-id" type="string" required>
+  API key ID to delete.
+</ParamField>
+
+### Example
+
+```bash
+ubi ai api-key iak-abc123 destroy
+```
+
+<Warning>
+Deleting an API key immediately revokes access. Any applications using this key will stop working.
+</Warning>
+
+## Using AI Inference API Keys
+
+Once you have an API key, use it to access Ubicloud AI inference services:
+
+### OpenAI-Compatible API
+
+<CodeGroup>
+```python Python
+import openai
+
+client = openai.OpenAI(
+    api_key="ubiai_xxxxxxxxxx",
+    base_url="https://ai.ubicloud.com/v1"
+)
+
+response = client.chat.completions.create(
+    model="llama-3.1-70b",
+    messages=[
+        {"role": "user", "content": "Hello, how are you?"}
+    ]
+)
+
+print(response.choices[0].message.content)
+```
+
+```javascript JavaScript
+import OpenAI from 'openai';
+
+const client = new OpenAI({
+  apiKey: 'ubiai_xxxxxxxxxx',
+  baseURL: 'https://ai.ubicloud.com/v1'
+});
+
+const response = await client.chat.completions.create({
+  model: 'llama-3.1-70b',
+  messages: [
+    { role: 'user', content: 'Hello, how are you?' }
+  ]
+});
+
+console.log(response.choices[0].message.content);
+```
+
+```bash cURL
+curl https://ai.ubicloud.com/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer ubiai_xxxxxxxxxx" \
+  -d '{
+    "model": "llama-3.1-70b",
+    "messages": [
+      {"role": "user", "content": "Hello, how are you?"}
+    ]
+  }'
+```
+</CodeGroup>
+
+## Best Practices
+
+<AccordionGroup>
+  <Accordion title="Secure Key Storage">
+    Store API keys securely:
+    
+    ```bash
+    # Use environment variables
+    export UBICLOUD_AI_KEY="ubiai_xxxxxxxxxx"
+    
+    # Or use a secrets manager
+    # AWS Secrets Manager
+    aws secretsmanager create-secret \
+      --name ubicloud-ai-key \
+      --secret-string "ubiai_xxxxxxxxxx"
+    
+    # HashiCorp Vault
+    vault kv put secret/ubicloud ai_key="ubiai_xxxxxxxxxx"
+    ```
+    
+    Never commit keys to version control:
+    ```bash
+    # Add to .gitignore
+    echo "*.key" >> .gitignore
+    echo ".env" >> .gitignore
+    ```
+  </Accordion>
+
+  <Accordion title="Use Separate Keys per Environment">
+    Create different keys for each environment:
+    
+    ```bash
+    # Production
+    PROD_KEY=$(ubi ai api-key create | grep -oP 'key:\K.*')
+    
+    # Staging
+    STAGING_KEY=$(ubi ai api-key create | grep -oP 'key:\K.*')
+    
+    # Development
+    DEV_KEY=$(ubi ai api-key create | grep -oP 'key:\K.*')
+    ```
+    
+    This allows you to:
+    - Track usage per environment
+    - Revoke keys independently
+    - Apply different rate limits
+  </Accordion>
+
+  <Accordion title="Rotate Keys Regularly">
+    Periodically create new keys and revoke old ones:
+    
+    ```bash
+    # Create new key
+    NEW_KEY=$(ubi ai api-key create | grep -oP 'key:\K.*')
+    
+    # Update applications
+    # (deployment process)
+    
+    # Verify new key works
+    curl -H "Authorization: Bearer $NEW_KEY" \
+      https://ai.ubicloud.com/v1/models
+    
+    # Delete old key
+    ubi ai api-key iak-old-id destroy
+    ```
+  </Accordion>
+
+  <Accordion title="Monitor Usage">
+    Track API key usage:
+    
+    ```bash
+    # List all keys
+    ubi ai api-key list
+    
+    # Check details
+    ubi ai api-key iak-id show
+    ```
+    
+    Set up monitoring and alerts for:
+    - Unexpected usage spikes
+    - Failed authentication attempts
+    - Rate limit approaches
+  </Accordion>
+
+  <Accordion title="Principle of Least Privilege">
+    Create keys with minimal necessary access:
+    
+    - Use separate keys for different services
+    - Revoke unused keys immediately
+    - Document key purposes
+    
+    ```bash
+    # Create key for specific service
+    ubi ai api-key create  # Save as "chatbot-service-key"
+    ubi ai api-key create  # Save as "analytics-pipeline-key"
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Common Use Cases
+
+### Chatbot Application
+
+```bash
+# Create API key for chatbot
+CHATBOT_KEY=$(ubi ai api-key create | grep -oP 'key:\K.*')
+
+# Save to application config
+echo "UBICLOUD_AI_KEY=$CHATBOT_KEY" > .env
+```
+
+### Batch Processing
+
+```bash
+# Create key for batch inference
+BATCH_KEY=$(ubi ai api-key create | grep -oP 'key:\K.*')
+
+# Use in batch script
+export UBICLOUD_AI_KEY="$BATCH_KEY"
+python batch_inference.py
+```
+
+### CI/CD Pipeline
+
+```yaml
+# .github/workflows/ai-tests.yml
+name: AI Model Tests
+on: [push]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - name: Run AI tests
+        env:
+          UBICLOUD_AI_KEY: ${{ secrets.UBICLOUD_AI_KEY }}
+        run: pytest tests/test_ai.py
+```
+
+### Multi-Tenant Application
+
+```bash
+# Create keys for different tenants
+for tenant in customer-a customer-b customer-c; do
+  KEY=$(ubi ai api-key create | grep -oP 'key:\K.*')
+  echo "$tenant: $KEY" >> tenant-keys.txt
+done
+```
+
+## Troubleshooting
+
+### Authentication Failed
+
+If you get authentication errors:
+
+1. Verify key is correct:
+   ```bash
+   echo $UBICLOUD_AI_KEY
+   ```
+
+2. Check key hasn't been deleted:
+   ```bash
+   ubi ai api-key list
+   ```
+
+3. Verify key format:
+   ```bash
+   # Should start with: ubiai_
+   echo $UBICLOUD_AI_KEY | grep -o "^ubiai_"
+   ```
+
+4. Create new key if needed:
+   ```bash
+   ubi ai api-key create
+   ```
+
+### Key Not Working
+
+If API requests fail:
+
+1. Test with curl:
+   ```bash
+   curl -H "Authorization: Bearer $UBICLOUD_AI_KEY" \
+     https://ai.ubicloud.com/v1/models
+   ```
+
+2. Check for extra whitespace:
+   ```bash
+   # Remove whitespace
+   export UBICLOUD_AI_KEY=$(echo $UBICLOUD_AI_KEY | tr -d ' \n')
+   ```
+
+3. Verify base URL:
+   ```python
+   # Correct
+   base_url="https://ai.ubicloud.com/v1"
+   
+   # Wrong
+   base_url="https://api.ubicloud.com/ai"  # Incorrect
+   ```
+
+### Cannot Delete Key
+
+If key deletion fails:
+
+1. Verify key ID:
+   ```bash
+   ubi ai api-key list
+   ```
+
+2. Use correct ID format:
+   ```bash
+   # Correct
+   ubi ai api-key iak-abc123 destroy
+   
+   # Wrong
+   ubi ai api-key ubiai_xxx destroy  # Use ID, not key value
+   ```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="AI Documentation" icon="book" href="/ai">
+    Learn about AI inference services
+  </Card>
+  <Card title="API Reference" icon="code" href="/api-reference">
+    View full API documentation
+  </Card>
+  <Card title="Authentication" icon="lock" href="/cli/authentication">
+    Manage CLI authentication
+  </Card>
+</CardGroup>

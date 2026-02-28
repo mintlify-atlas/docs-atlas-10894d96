@@ -1,0 +1,496 @@
+---
+title: Virtual Machines
+description: Create and manage virtual machines on Ubicloud with Cloud Hypervisor
+---
+
+## Overview
+
+Ubicloud virtual machines (VMs) provide elastic compute capacity powered by [Cloud Hypervisor](https://github.com/cloud-hypervisor/cloud-hypervisor), an open-source virtual machine monitor (VMM). Each VM runs in isolated Linux namespaces for enhanced security and performance.
+
+VMs are deployed on bare metal servers from providers like Hetzner and Leaseweb, offering ~3x cost savings compared to traditional cloud providers while maintaining full cloud convenience.
+
+## Cloud Hypervisor Architecture
+
+Ubicloud uses Cloud Hypervisor as the VMM for all virtual machines:
+
+- **Isolation**: Each Cloud Hypervisor instance runs within Linux namespaces for additional isolation and security
+- **Performance**: Direct hardware access with minimal overhead
+- **CPU Topology**: Automatic topology calculation matching host CPU architecture (threads, cores, dies, packages)
+- **Modern Design**: Built with Rust for memory safety and security
+
+### CPU Topology Configuration
+
+Cloud Hypervisor requires precise CPU topology information in the format:
+
+```
+topology=<threads_per_core>:<cores_per_die>:<dies_per_package>:<packages>
+```
+
+Ubicloud automatically calculates the optimal topology based on:
+- Host CPU architecture (total cores, dies, sockets)
+- Requested vCPUs for the VM
+- Proper scaling to meet VM resource requirements
+
+For single-threaded VMs on multi-threaded hosts, topology is adjusted to use `threads_per_core=1` for compatibility.
+
+## VM Sizes
+
+Ubicloud offers multiple VM families optimized for different workloads:
+
+### Standard (Dedicated CPU)
+
+<ParamField path="standard-2" type="VM Size">
+  **2 vCPUs, 8 GB RAM**
+  
+  Storage options: 40 GB, 80 GB
+  
+  Ideal for: Small applications, development environments
+</ParamField>
+
+<ParamField path="standard-4" type="VM Size">
+  **4 vCPUs, 16 GB RAM**
+  
+  Storage options: 80 GB, 160 GB
+  
+  Ideal for: Web applications, medium databases
+</ParamField>
+
+<ParamField path="standard-8" type="VM Size">
+  **8 vCPUs, 32 GB RAM**
+  
+  Storage options: 160 GB, 320 GB
+  
+  Ideal for: Production workloads, data processing
+</ParamField>
+
+<ParamField path="standard-16" type="VM Size">
+  **16 vCPUs, 64 GB RAM**
+  
+  Storage options: 320 GB, 640 GB
+  
+  Ideal for: Large applications, analytics
+</ParamField>
+
+<ParamField path="standard-30" type="VM Size">
+  **30 vCPUs, 120 GB RAM**
+  
+  Storage options: 600 GB, 1200 GB
+  
+  Ideal for: Enterprise workloads
+</ParamField>
+
+<ParamField path="standard-60" type="VM Size">
+  **60 vCPUs, 240 GB RAM**
+  
+  Storage options: 1200 GB, 2400 GB
+  
+  Ideal for: High-performance computing
+</ParamField>
+
+### Burstable (Shared CPU)
+
+Cost-effective VMs with CPU bursting capabilities:
+
+<ParamField path="burstable-1" type="VM Size">
+  **1 vCPU, 2 GB RAM**
+  
+  Storage options: 10 GB, 20 GB
+  
+  CPU limit: 50% baseline, 50% burst
+  
+  I/O limits: 50 MB/s read/write
+</ParamField>
+
+<ParamField path="burstable-2" type="VM Size">
+  **2 vCPUs, 4 GB RAM**
+  
+  Storage options: 20 GB, 40 GB
+  
+  CPU limit: 50% baseline, 50% burst
+  
+  I/O limits: 100 MB/s read/write
+</ParamField>
+
+## Boot Images
+
+Supported operating systems:
+
+- **Ubuntu Noble 24.04 LTS** (default)
+- **Ubuntu Jammy 22.04 LTS**
+- **Ubuntu 24.04 for GPU VMs** (GPU-optimized)
+- **Debian 12**
+- **AlmaLinux 9**
+
+## Creating a Virtual Machine
+
+<Steps>
+  <Step title="Choose location and name">
+    VMs are created in a specific location (e.g., `eu-central-h1`) with a unique name.
+  </Step>
+  
+  <Step title="Provide SSH public key">
+    Supply your SSH public key for secure access. You can use a registered key name or the key content directly.
+  </Step>
+  
+  <Step title="Configure VM settings">
+    Select size, storage, boot image, and networking options.
+  </Step>
+  
+  <Step title="Deploy VM">
+    The VM is provisioned on available bare metal hosts and configured automatically.
+  </Step>
+</Steps>
+
+### Using the CLI
+
+<CodeGroup>
+```bash Create VM with SSH key file
+ubi vm eu-central-h1/my-vm-name create "$(cat ~/.ssh/id_ed25519.pub)"
+```
+
+```bash Create VM with custom size and storage
+ubi vm eu-central-h1/my-vm-name create \
+  --size=standard-8 \
+  --storage-size=320 \
+  "$(cat ~/.ssh/id_ed25519.pub)"
+```
+
+```bash Create VM with init script
+ubi vm eu-central-h1/my-vm-name create \
+  --init-script="$(cat /path/to/init/script)" \
+  registered-ssh-key-name
+```
+
+```bash Create IPv6-only VM
+ubi vm eu-central-h1/my-vm-name create \
+  --ipv6-only \
+  "$(cat ~/.ssh/id_ed25519.pub)"
+```
+
+```bash Create VM with specific boot image
+ubi vm eu-central-h1/my-vm-name create \
+  --boot-image=debian-12 \
+  --size=standard-4 \
+  "$(cat ~/.ssh/id_ed25519.pub)"
+```
+</CodeGroup>
+
+### Using the API
+
+<CodeGroup>
+```bash Create VM
+curl -X POST https://api.ubicloud.com/project/prj123/location/eu-central-h1/vm/my-vm-name \
+  -H "Authorization: Bearer $UBICLOUD_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "public_key": "ssh-ed25519 AAAAC3...",
+    "size": "standard-4",
+    "unix_user": "ubi",
+    "boot_image": "ubuntu-noble",
+    "storage_size": "80",
+    "enable_ip4": "1"
+  }'
+```
+
+```bash Get VM details
+curl -X GET https://api.ubicloud.com/project/prj123/location/eu-central-h1/vm/my-vm-name \
+  -H "Authorization: Bearer $UBICLOUD_API_TOKEN"
+```
+
+```bash List all VMs
+curl -X GET https://api.ubicloud.com/project/prj123/location/eu-central-h1/vm \
+  -H "Authorization: Bearer $UBICLOUD_API_TOKEN"
+```
+
+```bash Delete VM
+curl -X DELETE https://api.ubicloud.com/project/prj123/location/eu-central-h1/vm/my-vm-name \
+  -H "Authorization: Bearer $UBICLOUD_API_TOKEN"
+```
+</CodeGroup>
+
+## VM Management
+
+### Viewing VM Details
+
+<CodeGroup>
+```bash Show all VM information
+ubi vm eu-central-h1/my-vm-name show
+```
+
+```bash Show specific fields
+ubi vm eu-central-h1/my-vm-name show --fields=id,name,state,ip6,ip4
+```
+
+```bash Show with firewall details
+ubi vm eu-central-h1/my-vm-name show \
+  --firewall-fields=name,location \
+  --rule-fields=cidr,port-range
+```
+</CodeGroup>
+
+Available fields:
+- `id` - VM unique identifier
+- `name` - VM name
+- `state` - Current state (running, stopped, deleting, etc.)
+- `location` - Deployment location
+- `size` - VM size (e.g., standard-4)
+- `unix-user` - SSH user name
+- `storage-size-gib` - Total storage in GiB
+- `ip6` - IPv6 address
+- `ip4-enabled` - IPv4 enabled status
+- `ip4` - IPv4 address (if enabled)
+- `private-ipv4` - Private IPv4 address
+- `private-ipv6` - Private IPv6 address
+- `subnet` - Associated private subnet
+- `firewalls` - Attached firewalls
+
+### Listing VMs
+
+```bash List all VMs in location
+ubi vm eu-central-h1 list
+```
+
+Output includes: location, name, id, ip4, ip6
+
+### Connecting to VMs
+
+<CodeGroup>
+```bash SSH to VM
+ubi vm eu-central-h1/my-vm-name ssh
+```
+
+```bash SSH with custom options
+ubi vm eu-central-h1/my-vm-name ssh -o StrictHostKeyChecking=no
+```
+
+```bash Run remote command
+ubi vm eu-central-h1/my-vm-name ssh -- uptime
+```
+
+```bash SCP file to VM
+ubi vm eu-central-h1/my-vm-name scp local-file.txt remote-path/
+```
+
+```bash SCP file from VM
+ubi vm eu-central-h1/my-vm-name scp :remote-file.txt local-path/
+```
+
+```bash SFTP to VM
+ubi vm eu-central-h1/my-vm-name sftp
+```
+</CodeGroup>
+
+### VM Lifecycle Management
+
+<CodeGroup>
+```bash Restart VM
+ubi vm eu-central-h1/my-vm-name restart
+```
+
+```bash Rename VM
+ubi vm eu-central-h1/my-vm-name rename --name=new-vm-name
+```
+
+```bash Delete VM
+ubi vm eu-central-h1/my-vm-name destroy
+```
+</CodeGroup>
+
+### API Restart Example
+
+```bash Restart via API
+curl -X POST https://api.ubicloud.com/project/prj123/location/eu-central-h1/vm/my-vm-name/restart \
+  -H "Authorization: Bearer $UBICLOUD_API_TOKEN"
+```
+
+## Storage
+
+### Block Storage
+
+Ubicloud uses SPDK (Storage Performance Development Kit) for virtualized block storage:
+
+- **Encryption**: Data encryption keys are themselves encrypted (key encryption key)
+- **Performance**: Enterprise-grade performance with SPDK
+- **Future Features**: Snapshot and replication capabilities planned
+- **Device Management**: Volumes identified by `{vm_name}_{disk_index}`
+
+### Storage Volumes
+
+Each VM can have multiple storage volumes:
+
+<ParamField path="boot" type="boolean">
+  Whether this volume is the boot disk
+</ParamField>
+
+<ParamField path="size_gib" type="integer">
+  Volume size in GiB. Options depend on VM size:
+  - `standard-2`: 40, 80 GB
+  - `standard-4`: 80, 160 GB
+  - `standard-8`: 160, 320 GB
+  - `burstable-1`: 10, 20 GB
+</ParamField>
+
+<ParamField path="encrypted" type="boolean">
+  Whether the volume is encrypted (enabled by default)
+</ParamField>
+
+<ParamField path="disk_index" type="integer">
+  Index of the disk (0 for boot disk)
+</ParamField>
+
+<ParamField path="read_only" type="boolean">
+  Whether the volume is read-only
+</ParamField>
+
+<ParamField path="max_read_mbytes_per_sec" type="integer">
+  Maximum read throughput (MB/s). Unlimited for standard VMs, 50 MB/s for burstable-1
+</ParamField>
+
+<ParamField path="max_write_mbytes_per_sec" type="integer">
+  Maximum write throughput (MB/s). Unlimited for standard VMs, 50 MB/s for burstable-1
+</ParamField>
+
+## Networking
+
+### IP Addressing
+
+Each VM receives:
+
+- **IPv6 (default)**: Public IPv6 address from ephemeral range
+- **IPv4 (optional)**: Public IPv4 address with `--enable-ip4` or `enable_ip4: "1"`
+- **Private IPv4**: Assigned from private subnet
+- **Private IPv6**: Assigned from private subnet
+
+### Private Subnets
+
+VMs are connected to private subnets for secure communication:
+
+```bash Create VM in specific subnet
+ubi vm eu-central-h1/my-vm-name create \
+  --private-subnet-id=ps123abc \
+  "$(cat ~/.ssh/id_ed25519.pub)"
+```
+
+If no subnet is specified, the default project subnet is used.
+
+### Network Isolation
+
+- **IPsec Tunneling**: Encrypted private network between VMs
+- **Dual Stack**: IPv4 and IPv6 support
+- **Network Namespaces**: Each customer's VMs operate in isolated networking namespaces
+- **NFTables**: Linux nftables for firewalls and security
+
+## VM States
+
+VMs transition through several states:
+
+<ParamField path="creating" type="state">
+  VM is being provisioned and configured
+</ParamField>
+
+<ParamField path="running" type="state">
+  VM is operational and accessible
+</ParamField>
+
+<ParamField path="stopped" type="state">
+  VM is stopped
+</ParamField>
+
+<ParamField path="restarting" type="state">
+  VM is being restarted
+</ParamField>
+
+<ParamField path="deleting" type="state">
+  VM is being deleted
+</ParamField>
+
+<ParamField path="waiting for capacity" type="state">
+  No available capacity on hosts. If this persists for >15 minutes, state changes to "no capacity available"
+</ParamField>
+
+## Advanced Features
+
+### Init Scripts
+
+Run custom initialization scripts when the VM starts:
+
+```bash Create VM with init script
+ubi vm eu-central-h1/my-vm-name create \
+  --init-script="#!/bin/bash\napt-get update\napt-get install -y nginx" \
+  "$(cat ~/.ssh/id_ed25519.pub)"
+```
+
+Init scripts are executed during VM initialization via cloud-init.
+
+### CPU Limits and Bursting
+
+**Standard VMs**: Full dedicated CPU allocation (100% per vCPU)
+
+**Burstable VMs**: Baseline CPU with burst capability
+- `cpu_percent_limit`: Baseline CPU allocation (50% for burstable)
+- `cpu_burst_percent_limit`: Additional burst capacity (50% for burstable)
+
+### VM Host Slices
+
+VMs can be organized in systemd slices for resource management:
+- Standard: `system.slice` (default)
+- Custom slicing for resource isolation and control
+
+### Health Monitoring
+
+Ubicloud automatically monitors VM health by checking systemd units:
+- Main VM service: `{vm_name}`
+- DNS service: `{vm_name}-dnsmasq`
+- Storage backends: `{vm_name}-{disk_index}-storage.service`
+
+If a VM is detected as down for >30 seconds after 5 consecutive checks, an automatic checkup is triggered.
+
+## Runtime Token
+
+VMs can obtain a runtime JWT token for authenticated API access:
+
+```ruby
+JWT.encode({sub: vm_ubid, iat: Time.now.to_i}, secret, "HS256")
+```
+
+This token allows VMs to authenticate with the Ubicloud control plane.
+
+## Best Practices
+
+1. **Use IPv6 by default**: More cost-effective and modern networking
+2. **Enable encryption**: Storage encryption is enabled by default for security
+3. **Choose appropriate size**: Start with smaller sizes and scale up as needed
+4. **Use private subnets**: Isolate VM communication within private networks
+5. **Register SSH keys**: Pre-register SSH keys for easier VM creation
+6. **Monitor capacity**: Check for "waiting for capacity" state in high-demand regions
+7. **Use init scripts**: Automate VM configuration with init scripts
+8. **Enable IPv4 only if needed**: Save costs by using IPv6-only when possible
+
+## Troubleshooting
+
+### Cannot connect to VM
+
+- Verify VM state is "running"
+- Check firewall rules allow SSH (port 22)
+- Confirm correct SSH key is being used
+- For IPv6-only VMs, ensure your ISP supports IPv6 or use a VPN/tunnel broker
+
+### VM stuck in "waiting for capacity"
+
+- Wait 15 minutes for capacity to become available
+- Try a different location
+- Try a smaller VM size
+- Contact support if issue persists
+
+### Storage performance issues
+
+- Check I/O limits for your VM size
+- Burstable VMs have 50 MB/s I/O limits
+- Consider upgrading to a standard VM for unlimited I/O
+
+### VM health check failures
+
+- Check systemd unit status: `systemctl status {vm_name}`
+- Review logs: `journalctl -u {vm_name}`
+- Verify storage backend services are running
+- Check dnsmasq service status

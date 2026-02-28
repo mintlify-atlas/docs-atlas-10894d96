@@ -1,0 +1,383 @@
+---
+title: 'Storage Encryption'
+description: 'AES-256-GCM encryption with key wrapping for storage volumes'
+---
+
+Ubicloud encrypts all storage volumes using AES-256-GCM encryption. The system implements a two-tier key hierarchy with key encryption keys (KEKs) that wrap data encryption keys (DEKs).
+
+## Encryption Architecture
+
+### Key Hierarchy
+
+Storage encryption uses a two-level key structure:
+
+1. **Key Encryption Keys (KEK)**: Long-lived keys stored in the database (encrypted)
+2. **Data Encryption Keys (DEK)**: Per-volume keys, encrypted with KEKs
+
+```
+┌─────────────────────┐
+│  Storage KEK (DB)   │  ← Encrypted at rest in database
+└──────────┬──────────┘
+           │ wraps
+           ▼
+┌─────────────────────┐
+│   Volume DEK        │  ← Stored on disk, wrapped by KEK
+└──────────┬──────────┘
+           │ encrypts
+           ▼
+┌─────────────────────┐
+│   Volume Data       │  ← Actual storage data
+└─────────────────────┘
+```
+
+## Storage Key Encryption Key
+
+KEKs are managed in the `storage_key_encryption_key` table:
+
+```ruby
+# From model/storage_key_encryption_key.rb
+class StorageKeyEncryptionKey < Sequel::Model
+  plugin ResourceMethods, encrypted_columns: [:key, :init_vector]
+  
+  # Columns:
+  #  id          - UUID primary key
+  #  algorithm   - Encryption algorithm (e.g., "aes-256-gcm")
+  #  key         - 256-bit encryption key (encrypted at rest)
+  #  init_vector - Initialization vector (encrypted at rest)
+  #  auth_data   - Additional authenticated data
+  #  created_at  - Timestamp
+end
+```
+
+### Retrieving Key Material
+
+The `secret_key_material_hash` method decrypts KEK data for use by SPDK:
+
+```ruby
+# From storage_key_encryption_key.rb:8-18
+def secret_key_material_hash
+  # Default to_hash doesn't decrypt encrypted columns, so implement
+  # this to decrypt keys when they need to be sent to a running copy
+  # of SPDK.
+  {
+    "key" => key,              # Base64-encoded AES-256 key
+    "init_vector" => init_vector,
+    "algorithm" => algorithm,  # "aes-256-gcm"
+    "auth_data" => auth_data   # Additional authenticated data
+  }
+end
+```
+
+## Volume Encryption
+
+Each storage volume references two KEKs for key rotation support:
+
+```ruby
+# From model/vm_storage_volume.rb
+class VmStorageVolume < Sequel::Model
+  many_to_one :key_encryption_key_1, class: :StorageKeyEncryptionKey
+  many_to_one :key_encryption_key_2, class: :StorageKeyEncryptionKey
+  
+  plugin :association_dependencies, 
+    key_encryption_key_1: :destroy, 
+    key_encryption_key_2: :destroy
+end
+```
+
+<Warning>
+  Each volume has two KEK references to support key rotation. When rotating keys, KEK2 becomes the new primary key while KEK1 can still decrypt old data.
+</Warning>
+
+## Encryption Implementation
+
+### AES-256-GCM Encryption
+
+The `StorageKeyEncryption` class handles key wrapping:
+
+```ruby
+# From rhizome/host/lib/storage_key_encryption.rb:8-23
+class StorageKeyEncryption
+  def initialize(key_encryption_cipher)
+    @key_encryption_cipher = key_encryption_cipher
+  end
+
+  # Wrap a plaintext with AES-256-GCM:
+  # [12-byte nonce || ciphertext || 16-byte tag]
+  def self.aes256gcm_encrypt(key, auth_data, plaintext)
+    cipher = OpenSSL::Cipher.new("aes-256-gcm")
+    cipher.encrypt
+    cipher.key = key
+    nonce = SecureRandom.random_bytes(12)
+    cipher.iv = nonce
+    cipher.auth_data = auth_data
+    nonce << cipher.update(plaintext) << cipher.final << cipher.auth_tag
+  end
+end
+```
+
+**Format**: The encrypted output is:
+- 12 bytes: Random nonce (IV)
+- N bytes: Ciphertext
+- 16 bytes: Authentication tag (GCM)
+
+### Writing Encrypted DEKs
+
+Data encryption keys are wrapped with the KEK and stored on disk:
+
+```ruby
+# From storage_key_encryption.rb:25-38
+def write_encrypted_dek(key_file, data_encryption_key)
+  File.open(key_file, "w") {
+    wrapped_key1 = wrap_key(data_encryption_key[:key])
+    wrapped_key2 = wrap_key(data_encryption_key[:key2])
+    wrapped_key1_b64 = wrapped_key1.map { |s| Base64.strict_encode64(s) }
+    wrapped_key2_b64 = wrapped_key2.map { |s| Base64.strict_encode64(s) }
+    _1.write(JSON.pretty_generate({
+      cipher: data_encryption_key[:cipher],
+      key: wrapped_key1_b64,
+      key2: wrapped_key2_b64
+    }))
+    fsync_or_fail(_1)
+  }
+end
+```
+
+**Output Format**:
+```json
+{
+  "cipher": "aes-256-gcm",
+  "key": ["<base64-encrypted-key>", "<base64-auth-tag>"],
+  "key2": ["<base64-encrypted-key2>", "<base64-auth-tag>"]
+}
+```
+
+### Key Wrapping Process
+
+<Steps>
+  <Step title="Encrypt DEK with KEK">
+    The data encryption key is encrypted using the key encryption key:
+    
+    ```ruby
+    # From storage_key_encryption.rb:53-66
+    def wrap_key(key)
+      algorithm = @key_encryption_cipher["algorithm"]
+      fail "currently only aes-256-gcm is supported" unless algorithm == "aes-256-gcm"
+
+      cipher = OpenSSL::Cipher.new(algorithm)
+      cipher.encrypt
+      cipher.key = Base64.decode64(@key_encryption_cipher["key"])
+      cipher.iv = Base64.decode64(@key_encryption_cipher["init_vector"])
+      cipher.auth_data = @key_encryption_cipher["auth_data"]
+      [
+        cipher.update(key) + cipher.final,
+        cipher.auth_tag
+      ]
+    end
+    ```
+  </Step>
+
+  <Step title="Store Wrapped Key">
+    The wrapped key consists of two components:
+    - Encrypted key material
+    - 16-byte authentication tag
+    
+    Both are Base64-encoded and stored in JSON format.
+  </Step>
+
+  <Step title="Sync to Disk">
+    The key file is fsynced to ensure durability:
+    
+    ```ruby
+    fsync_or_fail(_1)  # Ensures key is written to disk
+    ```
+  </Step>
+</Steps>
+
+## Key Unwrapping
+
+When mounting an encrypted volume, the DEK must be unwrapped:
+
+```ruby
+# From storage_key_encryption.rb:40-51
+def read_encrypted_dek(key_file)
+  data_encryption_key = JSON.parse(File.read(key_file))
+  wrapped_key1_b64 = data_encryption_key["key"]
+  wrapped_key2_b64 = data_encryption_key["key2"]
+  wrapped_key1 = wrapped_key1_b64.map { |s| Base64.decode64(s) }
+  wrapped_key2 = wrapped_key2_b64.map { |s| Base64.decode64(s) }
+  {
+    cipher: data_encryption_key["cipher"],
+    key: unwrap_key(wrapped_key1),
+    key2: unwrap_key(wrapped_key2)
+  }
+end
+```
+
+### Decryption and Authentication
+
+```ruby
+# From storage_key_encryption.rb:68-86
+def unwrap_key(encrypted_key)
+  algorithm = @key_encryption_cipher["algorithm"]
+  fail "currently only aes-256-gcm is supported" unless algorithm == "aes-256-gcm"
+
+  decipher = OpenSSL::Cipher.new(algorithm)
+  decipher.decrypt
+  decipher.key = Base64.decode64(@key_encryption_cipher["key"])
+  decipher.iv = Base64.decode64(@key_encryption_cipher["init_vector"])
+  decipher.auth_data = @key_encryption_cipher["auth_data"]
+
+  auth_tag = encrypted_key[1]
+
+  # We reject if auth_tag length is not the spec maximum (16)
+  fail "Invalid auth_tag size: #{auth_tag.bytesize}" unless auth_tag.bytesize == 16
+
+  decipher.auth_tag = auth_tag
+  decipher.update(encrypted_key[0]) + decipher.final
+end
+```
+
+<Warning>
+  The authentication tag must be exactly 16 bytes. GCM authentication will fail if the ciphertext or auth_data has been tampered with.
+</Warning>
+
+## SPDK Crypto Integration
+
+SPDK uses the unwrapped DEK to create encrypted block devices:
+
+```ruby
+# Create crypto key in SPDK
+rpc.accel_crypto_key_create(
+  name: key_name,
+  cipher: dek[:cipher],      # "aes-256-gcm"
+  key: dek[:key],            # First key for encryption
+  key2: dek[:key2]           # Second key for tweak
+)
+
+# Create encrypted bdev
+rpc.bdev_crypto_create(
+  name: "crypto_#{volume_id}",
+  base_bdev_name: "aio_#{volume_id}",
+  key_name: key_name
+)
+```
+
+## Security Properties
+
+<ParamField path="algorithm" type="string" required>
+  Encryption algorithm. Currently only `aes-256-gcm` is supported.
+</ParamField>
+
+<ParamField path="key" type="string" required>
+  Base64-encoded 256-bit encryption key. Stored encrypted in the database.
+</ParamField>
+
+<ParamField path="init_vector" type="string" required>
+  Base64-encoded initialization vector (12 bytes for GCM). Encrypted at rest.
+</ParamField>
+
+<ParamField path="auth_data" type="string" required>
+  Additional authenticated data for GCM mode. Not encrypted but authenticated.
+</ParamField>
+
+### Key Properties
+
+- **Key Size**: 256 bits (32 bytes)
+- **IV Size**: 12 bytes (96 bits) for GCM
+- **Tag Size**: 16 bytes (128 bits)
+- **Key Rotation**: Supported via dual KEK references
+- **Database Encryption**: KEKs encrypted at rest using Sequel encrypted_columns plugin
+
+## Key Lifecycle
+
+<Steps>
+  <Step title="KEK Generation">
+    Key encryption keys are generated when creating a storage volume:
+    
+    ```ruby
+    kek1 = StorageKeyEncryptionKey.create(
+      algorithm: "aes-256-gcm",
+      key: SecureRandom.random_bytes(32),
+      init_vector: SecureRandom.random_bytes(12),
+      auth_data: "ubicloud-storage-v1"
+    )
+    ```
+  </Step>
+
+  <Step title="DEK Generation">
+    Data encryption keys are generated per volume and wrapped with KEK:
+    
+    ```ruby
+    dek = {
+      cipher: "aes-256-gcm",
+      key: SecureRandom.random_bytes(32),
+      key2: SecureRandom.random_bytes(32)
+    }
+    ```
+  </Step>
+
+  <Step title="Volume Creation">
+    The wrapped DEK is stored on disk alongside the volume:
+    
+    ```ruby
+    encryption = StorageKeyEncryption.new(kek1.secret_key_material_hash)
+    encryption.write_encrypted_dek("/dat/volume_#{id}.key", dek)
+    ```
+  </Step>
+
+  <Step title="Volume Mount">
+    When mounting, the DEK is unwrapped and loaded into SPDK:
+    
+    ```ruby
+    dek = encryption.read_encrypted_dek("/dat/volume_#{id}.key")
+    rpc.accel_crypto_key_create(name: key_name, **dek)
+    ```
+  </Step>
+
+  <Step title="Volume Destruction">
+    Both KEKs are destroyed when the volume is deleted:
+    
+    ```ruby
+    # From vm_storage_volume.rb:14
+    plugin :association_dependencies, 
+      key_encryption_key_1: :destroy, 
+      key_encryption_key_2: :destroy
+    ```
+  </Step>
+</Steps>
+
+## Best Practices
+
+### Key Rotation
+
+To rotate storage encryption keys:
+
+1. Generate a new KEK (key_encryption_key_2)
+2. Re-wrap the DEK with the new KEK
+3. Update the volume to reference the new KEK
+4. Destroy the old KEK after all volumes are migrated
+
+### Auth Tag Validation
+
+<Warning>
+  Always validate that the GCM authentication tag is exactly 16 bytes before attempting decryption. Shorter tags indicate corrupted or tampered data.
+</Warning>
+
+```ruby
+fail "Invalid auth_tag size: #{auth_tag.bytesize}" unless auth_tag.bytesize == 16
+```
+
+### Database Encryption
+
+KEKs stored in the database use Sequel's `encrypted_columns` plugin:
+
+```ruby
+plugin ResourceMethods, encrypted_columns: [:key, :init_vector]
+```
+
+This ensures KEKs are encrypted at rest in the database, providing defense in depth.
+
+## See Also
+
+- [Block Storage](/storage/block-storage) - SPDK storage architecture
+- [README.md](https://github.com/ubicloud/ubicloud#block-storage-non-replicated) - Security best practices

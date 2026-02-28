@@ -1,0 +1,478 @@
+---
+title: Load Balancers
+description: Distribute traffic across VMs with built-in health checks and SSL support
+---
+
+Ubicloud load balancers use Linux nftables to distribute traffic across multiple VMs in a private subnet. They support multiple load balancing algorithms, configurable health checks, and optional SSL certificate management.
+
+## Overview
+
+Load balancers in Ubicloud are implemented using [nftables](https://netfilter.org/projects/nftables/), providing high-performance traffic distribution without additional costs.
+
+<Note>
+For implementation details, see the blog post: [Ubicloud Load Balancer: Simple and Cost-Free](https://www.ubicloud.com/blog/ubicloud-load-balancer-simple-and-cost-free)
+</Note>
+
+### Key Features
+
+- **nftables-based**: Built on Linux nftables for high performance
+- **Multiple Algorithms**: Round robin and hash-based distribution
+- **Health Checks**: Automatic health monitoring with configurable thresholds
+- **SSL Certificates**: Optional automatic SSL/TLS certificate management
+- **Dual-Stack**: IPv4, IPv6, or dual-stack support
+- **Zero Cost**: No additional charges beyond VM costs
+
+## Creating a Load Balancer
+
+<CodeGroup>
+```bash Basic Load Balancer
+ubi lb location/lb-name create subnet-name 80 8080
+
+# This creates a load balancer that:
+# - Listens on port 80 (src-port)
+# - Forwards to port 8080 on backend VMs (dst-port)
+# - Uses the specified private subnet
+```
+
+```bash With Options
+ubi lb us-east/web-lb create my-subnet 443 8443 \
+  --algorithm hash_based \
+  --check-protocol https \
+  --check-endpoint /health \
+  --stack dual \
+  --cert-enabled true
+```
+
+```bash List Load Balancers
+ubi lb list
+# Columns: location, name, id, src-port, dst-port, hostname
+```
+</CodeGroup>
+
+## Load Balancing Algorithms
+
+From cli-commands/lb/post/create.rb:5:
+
+```ruby
+algorithms = %w[round_robin hash_based]
+```
+
+### Round Robin (Default)
+
+Distributes requests evenly across all healthy backend VMs in sequence.
+
+```bash
+ubi lb location/lb-name create subnet-name 80 8080 --algorithm round_robin
+```
+
+### Hash-Based
+
+Uses source IP hashing to ensure the same client always reaches the same backend VM (session affinity).
+
+```bash
+ubi lb location/lb-name create subnet-name 80 8080 --algorithm hash_based
+```
+
+## Health Checks
+
+Load balancers continuously monitor backend VM health using configurable health checks.
+
+### Health Check Protocols
+
+From cli-commands/lb/post/create.rb:6:
+
+```ruby
+health_check_protocols = %w[http https tcp]
+```
+
+- **HTTP**: HTTP GET request to health endpoint
+- **HTTPS**: HTTPS GET request to health endpoint
+- **TCP**: TCP connection check
+
+### Health Check Configuration
+
+From model/load_balancer.rb:204-214:
+
+```ruby
+health_check_endpoint       | text    | NOT NULL
+health_check_interval       | integer | NOT NULL DEFAULT 10
+health_check_timeout        | integer | NOT NULL DEFAULT 5
+health_check_up_threshold   | integer | NOT NULL DEFAULT 5
+health_check_down_threshold | integer | NOT NULL DEFAULT 3
+health_check_protocol       | enum    | NOT NULL DEFAULT 'http'
+```
+
+**Parameters**:
+
+- **Endpoint**: URL path to check (default: `/`)
+- **Interval**: Seconds between health checks (1-600, default: 10)
+- **Timeout**: Maximum seconds to wait for response (default: 5, must be ≤ interval)
+- **Up Threshold**: Consecutive successes to mark VM as healthy (default: 5)
+- **Down Threshold**: Consecutive failures to mark VM as unhealthy (default: 3)
+
+### Constraints
+
+From model/load_balancer.rb:221-226:
+
+```ruby
+health_check_interval > 0
+health_check_interval < 600
+health_check_timeout > 0
+health_check_timeout <= health_check_interval
+health_check_up_threshold > 0
+health_check_down_threshold > 0
+```
+
+<Warning>
+Health check timeout must be less than or equal to the interval. A VM must pass the up threshold before receiving traffic.
+</Warning>
+
+## Managing Backend VMs
+
+<CodeGroup>
+```bash Attach VM
+ubi lb location/lb-name attach-vm vm-name
+```
+
+```bash Detach VM
+ubi lb location/lb-name detach-vm vm-name
+```
+</CodeGroup>
+
+When you attach a VM:
+1. Load balancer creates port mappings for the VM
+2. Health checks begin automatically
+3. VM receives traffic once it passes the up threshold
+4. If SSL is enabled, certificate server is configured on the VM
+
+From model/load_balancer.rb:88-96:
+
+```ruby
+def add_vm(vm)
+  DB.transaction do
+    load_balancer_vm = LoadBalancerVm.create(load_balancer_id: id, vm_id: vm.id)
+    ports.each { |port| add_port_with_stack(port, load_balancer_vm.id) }
+    setup_cert_server(vm.id) if cert_enabled
+    incr_rewrite_dns_records
+  end
+end
+```
+
+## IP Stack Configuration
+
+From model/load_balancer.rb:191-195:
+
+```ruby
+module Stack
+  IPV4 = "ipv4"
+  IPV6 = "ipv6"
+  DUAL = "dual"
+end
+```
+
+Load balancers support three networking stacks:
+
+### Dual Stack (Default)
+
+Accepts both IPv4 and IPv6 connections.
+
+```bash
+ubi lb location/lb-name create subnet-name 80 8080 --stack dual
+```
+
+### IPv4 Only
+
+Only accepts IPv4 connections.
+
+```bash
+ubi lb location/lb-name create subnet-name 80 8080 --stack ipv4
+```
+
+### IPv6 Only
+
+Only accepts IPv6 connections.
+
+```bash
+ubi lb location/lb-name create subnet-name 80 8080 --stack ipv6
+```
+
+From model/load_balancer.rb:74-77:
+
+```ruby
+def add_port_with_stack(port, lb_vm_id)
+  LoadBalancerVmPort.create(..., stack: "ipv4") if ipv4_enabled?
+  LoadBalancerVmPort.create(..., stack: "ipv6") if ipv6_enabled?
+end
+```
+
+## SSL Certificate Management
+
+Ubicloud can automatically manage SSL/TLS certificates for your load balancers.
+
+### Enabling SSL Certificates
+
+<CodeGroup>
+```bash During Creation
+ubi lb location/lb-name create subnet-name 443 8443 \
+  --check-protocol https \
+  --cert-enabled true
+```
+
+```bash Enable Later
+ubi lb location/lb-name enable-ssl-certificate
+```
+
+```bash Disable SSL
+ubi lb location/lb-name disable-ssl-certificate
+```
+</CodeGroup>
+
+<Note>
+When health check protocol is `https`, SSL certificates are automatically enabled unless explicitly disabled with `--cert-enabled false`.
+</Note>
+
+### Certificate Server Setup
+
+When SSL is enabled, Ubicloud:
+
+1. Creates a certificate server process on each backend VM
+2. Obtains and renews certificates automatically
+3. Distributes certificates to all VMs
+4. Handles certificate rotation transparently
+
+From model/load_balancer.rb:135-136:
+
+```ruby
+def setup_cert_server(vm_id)
+  Strand.create(prog: "Vnet::CertServer", label: "setup_cert_server", ...)
+end
+```
+
+## Load Balancer Hostname
+
+Each load balancer gets an automatically generated hostname:
+
+```ruby
+def hostname
+  custom_hostname || "#{name}.#{private_subnet.ubid[-5...]}.#{Config.load_balancer_service_hostname}"
+end
+```
+
+Format: `{lb-name}.{subnet-id}.{service-hostname}`
+
+You can also configure a custom hostname for your load balancer.
+
+## Port Configuration
+
+Load balancers support multiple port mappings. Each mapping defines:
+
+- **Source Port**: The port the load balancer listens on
+- **Destination Port**: The port on backend VMs to forward to
+
+Ports are validated to be between 0 and 65535.
+
+## nftables Implementation
+
+The load balancer uses nftables rules to route traffic. Special handling includes:
+
+### Load Balancer Traffic Marking
+
+From prog/vnet/metal/update_firewall_rules.rb:36-40:
+
+```nftables
+# Traffic routed from load balancer is marked with 0x00B1C100D
+meta mark 0x00B1C100D ip saddr . tcp dport @allowed_ipv4_lb_dest_set \
+  ct state established,related,new counter accept
+
+meta mark 0x00B1C100D ip6 saddr . tcp dport @allowed_ipv6_lb_dest_set \
+  ct state established,related,new counter accept
+```
+
+### Neighbor Communication
+
+Backend VMs can communicate with each other for health checks and coordination:
+
+From prog/vnet/metal/update_firewall_rules.rb:20-29:
+
+```nftables
+# Allow health check traffic between load balancer VMs
+ip saddr . tcp sport { 10.0.0.1 . 80, 10.0.0.2 . 80 } \
+  ct state established,related,new counter accept
+```
+
+## Updating Load Balancers
+
+You can update load balancer configuration:
+
+```bash
+ubi lb location/lb-name update \
+  round_robin \
+  80 \
+  8080 \
+  /health \
+  true \
+  vm-1 vm-2 vm-3
+```
+
+Parameters (in order):
+1. Algorithm
+2. Source port
+3. Destination port
+4. Health check endpoint
+5. SSL certificate enabled (true/false)
+6. List of backend VMs (optional)
+
+<Warning>
+Updating a load balancer will trigger configuration changes on all backend VMs and may cause brief traffic interruptions.
+</Warning>
+
+## VM Port States
+
+Each backend VM port can be in one of several states:
+
+- **up**: VM is healthy and receiving traffic
+- **down**: VM failed health checks, not receiving traffic
+- **evacuating**: VM is being drained, no new connections
+- **detaching**: VM is being removed from load balancer
+
+From model/load_balancer.rb:16:
+
+```ruby
+many_through_many :vms_to_dns, [...], 
+  conditions: Sequel.~(Sequel[:load_balancer_vm_port][:state] => ["evacuating", "detaching"])
+```
+
+## Load Balancer Examples
+
+### Web Application
+
+```bash
+# Create private subnet
+ubi ps us-east/web-subnet create
+
+# Create VMs in the subnet
+ubi vm us-east/web-1 create --subnet web-subnet
+ubi vm us-east/web-2 create --subnet web-subnet
+ubi vm us-east/web-3 create --subnet web-subnet
+
+# Create load balancer with SSL
+ubi lb us-east/web-lb create web-subnet 443 8443 \
+  --algorithm round_robin \
+  --check-protocol https \
+  --check-endpoint /health \
+  --stack dual \
+  --cert-enabled true
+
+# Attach VMs
+ubi lb us-east/web-lb attach-vm web-1
+ubi lb us-east/web-lb attach-vm web-2
+ubi lb us-east/web-lb attach-vm web-3
+```
+
+### API Service with TCP Health Checks
+
+```bash
+# Create load balancer for API on port 8080
+ubi lb us-east/api-lb create api-subnet 80 8080 \
+  --algorithm hash_based \
+  --check-protocol tcp \
+  --stack ipv4
+
+# Attach backend services
+ubi lb us-east/api-lb attach-vm api-service-1
+ubi lb us-east/api-lb attach-vm api-service-2
+```
+
+### Database Load Balancer
+
+```bash
+# PostgreSQL read replicas with hash-based routing
+ubi lb us-east/db-read-lb create db-subnet 5432 5432 \
+  --algorithm hash_based \
+  --check-protocol tcp \
+  --stack dual
+
+ubi lb us-east/db-read-lb attach-vm postgres-read-1
+ubi lb us-east/db-read-lb attach-vm postgres-read-2
+```
+
+## Managing Load Balancers
+
+<CodeGroup>
+```bash Show Details
+ubi lb location/lb-name show
+```
+
+```bash Rename
+ubi lb location/old-name rename new-name
+```
+
+```bash Delete
+ubi lb location/lb-name destroy
+```
+</CodeGroup>
+
+<Warning>
+Deleting a load balancer will remove all port mappings, detach all VMs, and delete any managed SSL certificates.
+</Warning>
+
+## DNS Records
+
+Load balancers automatically manage DNS records:
+
+- DNS records are created for the load balancer hostname
+- Records point to all healthy backend VMs
+- DNS is updated when VMs are added, removed, or change health status
+- Both A (IPv4) and AAAA (IPv6) records are supported
+
+From model/load_balancer.rb:165-167:
+
+```ruby
+def dns_zone
+  custom_hostname_dns_zone || DnsZone[project_id: Config.load_balancer_service_project_id, ...]
+end
+```
+
+## Best Practices
+
+1. **Health Check Tuning**: Start with default thresholds and adjust based on application behavior
+2. **Algorithm Selection**: Use round robin for stateless apps, hash-based for session affinity
+3. **SSL Management**: Enable SSL certificates for HTTPS endpoints
+4. **Port Planning**: Use standard ports (80, 443) for src-port when possible
+5. **VM Distribution**: Distribute backend VMs across multiple hosts for reliability
+6. **Health Endpoints**: Implement dedicated health check endpoints that verify dependencies
+7. **Gradual Rollout**: Add VMs gradually and verify health before adding more
+8. **Stack Selection**: Use dual-stack unless you have specific IPv4 or IPv6 requirements
+
+## Monitoring and Troubleshooting
+
+### Check VM Health Status
+
+```bash
+ubi lb location/lb-name show
+```
+
+This shows all attached VMs and their current health status.
+
+### Common Issues
+
+1. **VM stuck in "down" state**:
+   - Verify the health check endpoint returns 200 OK
+   - Check that dst-port matches the port your application listens on
+   - Ensure firewall rules allow traffic on dst-port
+
+2. **SSL certificate issues**:
+   - Verify cert-enabled is true
+   - Check that the hostname is properly configured
+   - Ensure backend VMs can reach certificate servers
+
+3. **Traffic not distributing**:
+   - Verify multiple VMs are in "up" state
+   - Check algorithm setting matches your needs
+   - For hash-based, verify source IPs are distributed
+
+## Related Resources
+
+- [Private Subnets](/networking/private-subnets) - Create isolated networks
+- [Firewalls](/networking/firewalls) - Control traffic with firewall rules
+- [IPv4/IPv6 Support](/networking/ipv4-ipv6) - Dual-stack networking details

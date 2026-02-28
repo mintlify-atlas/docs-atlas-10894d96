@@ -1,0 +1,149 @@
+---
+title: 'CLI Overview'
+description: 'Command-line interface for managing Ubicloud resources'
+icon: 'terminal'
+---
+
+## Introduction
+
+The `ubi` CLI is a command-line tool for managing Ubicloud infrastructure resources. It provides a unified interface to create, manage, and monitor virtual machines, databases, Kubernetes clusters, and other cloud resources.
+
+## Architecture
+
+The Ubicloud CLI uses a unique architecture where the Go wrapper (`ubi`) sends command arguments to the Ubicloud API, which then processes them on the server side using Ruby-based command handlers. This approach provides several benefits:
+
+- **Centralized command logic**: Command validation and processing happens server-side
+- **Automatic updates**: New commands and features are available without updating the client
+- **Secure execution**: Sensitive operations like SSH connections are validated server-side
+- **Consistent behavior**: All clients get the same command behavior
+
+### How It Works
+
+1. The `ubi` CLI wrapper sends command arguments to `https://api.ubicloud.com/cli`
+2. The API validates the command and authenticates using your `UBI_TOKEN`
+3. The server processes the command and returns the appropriate response
+4. For special commands (SSH, PostgreSQL tools), the server returns validated arguments
+5. The CLI wrapper executes the appropriate tool locally with server-validated parameters
+
+## Available Resources
+
+The CLI provides commands for managing:
+
+<CardGroup cols={2}>
+  <Card title="Virtual Machines" icon="server" href="/cli/vm">
+    Create and manage VMs with SSH access
+  </Card>
+  <Card title="PostgreSQL" icon="database" href="/cli/postgres">
+    Deploy and manage PostgreSQL databases
+  </Card>
+  <Card title="Kubernetes" icon="dharmachakra" href="/cli/kubernetes">
+    Create and manage Kubernetes clusters
+  </Card>
+  <Card title="Load Balancers" icon="scale-balanced" href="/cli/load-balancer">
+    Configure load balancers for your applications
+  </Card>
+  <Card title="Firewalls" icon="shield" href="/cli/firewall">
+    Manage network firewall rules
+  </Card>
+  <Card title="Private Subnets" icon="network-wired" href="/cli/private-subnet">
+    Create isolated network subnets
+  </Card>
+  <Card title="SSH Keys" icon="key" href="/cli/ssh-key">
+    Register and manage SSH public keys
+  </Card>
+  <Card title="AI Inference" icon="brain" href="/cli/ai">
+    Manage AI inference API keys
+  </Card>
+  <Card title="GitHub Integration" icon="github" href="/cli/github">
+    Integrate with GitHub Actions
+  </Card>
+</CardGroup>
+
+## Command Structure
+
+Ubicloud CLI commands follow a consistent pattern:
+
+```bash
+ubi <resource> <identifier> <action> [options] [arguments]
+```
+
+### Resource Types
+
+- `vm` - Virtual machines
+- `pg` - PostgreSQL databases
+- `kc` - Kubernetes clusters
+- `lb` - Load balancers
+- `fw` - Firewalls
+- `ps` - Private subnets
+- `sk` - SSH keys
+- `ai` - AI inference
+- `gh` - GitHub integration
+
+### Identifier Formats
+
+Resources can be identified by:
+
+- **Name with location**: `location/resource-name` (e.g., `eu-central-h1/my-vm`)
+- **ID**: `resource-id` (e.g., `vm-abc123`)
+
+### Common Actions
+
+- `list` - List all resources of a type
+- `create` - Create a new resource
+- `show` - Display detailed information
+- `destroy` - Delete a resource
+- `rename` - Change resource name
+
+## Getting Help
+
+Get help for any command:
+
+```bash
+# General help
+ubi help
+
+# Command-specific help
+ubi help vm
+ubi help vm create
+
+# Show all subcommands recursively
+ubi help -r vm
+
+# Show only usage syntax
+ubi help -u vm
+```
+
+## Debug Mode
+
+Enable debug output to see detailed request/response information:
+
+```bash
+export UBI_DEBUG=1
+ubi vm list
+```
+
+This will show:
+- Arguments sent to the API
+- Commands being executed locally
+- Validation steps
+
+## Environment Variables
+
+See [Authentication](/cli/authentication) for details on required environment variables.
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Install the CLI" icon="download" href="/cli/installation">
+    Get started by installing the ubi CLI
+  </Card>
+  <Card title="Authentication" icon="lock" href="/cli/authentication">
+    Set up your access token
+  </Card>
+  <Card title="Virtual Machines" icon="server" href="/cli/vm">
+    Create your first VM
+  </Card>
+  <Card title="PostgreSQL" icon="database" href="/cli/postgres">
+    Deploy a database
+  </Card>
+</CardGroup>

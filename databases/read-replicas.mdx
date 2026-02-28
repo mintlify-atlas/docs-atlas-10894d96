@@ -1,0 +1,520 @@
+---
+title: 'Read Replicas'
+description: 'Configure read replicas for scaling read workloads and geographic distribution'
+---
+
+Ubicloud PostgreSQL databases support read replicas for scaling read workloads and improving availability. Read replicas stream changes from the primary database and can be promoted to standalone databases.
+
+## Creating a Read Replica
+
+### Using the CLI
+
+```bash
+ubi pg us-east/production-db create-read-replica replica-name
+```
+
+**CLI Implementation**:
+
+```ruby
+# From cli-commands/pg/post/create-read-replica.rb
+UbiCli.on("pg").run_on("create-read-replica") do
+  desc "Create a read replica for a PostgreSQL database"
+
+  options("ubi pg (location/pg-name | pg-id) create-read-replica [options] name", 
+          key: :pg_create_read_replica) do
+    on("-c", "--pg-config=config", "postgres config (e.g key1=value1,key2=value2)")
+    on("-u", "--pgbouncer-config=config", "pgbouncer config (e.g. key1=value1,key2=value2)")
+    on("-t", "--tags=tags", "tags (e.g. key1=value1,key2=value2)")
+  end
+
+  args 1
+
+  run do |name, opts, cmd|
+    params = underscore_keys(opts[:pg_create_read_replica])
+    pg_tags_to_hash(params, cmd)
+    params_to_hash(params, :pg_config, "config", cmd)
+    params_to_hash(params, :pgbouncer_config, "pgbouncer config", cmd)
+    id = sdk_object.create_read_replica(name, **params).id
+    response("Read replica for PostgreSQL database created with id: #{id}")
+  end
+end
+```
+
+### Resource Model
+
+Read replicas are PostgresResource instances with a parent reference:
+
+```ruby
+# From model/postgres/postgres_resource.rb
+class PostgresResource < Sequel::Model
+  many_to_one :parent, class: self             # Primary database
+  one_to_many :read_replicas, class: :PostgresResource, 
+              key: :parent_id, 
+              conditions: {restore_target: nil}  # Excludes PITR restores
+  
+  def read_replica?
+    parent_id && restore_target.nil?
+  end
+end
+```
+
+**Key Characteristics**:
+- Share the same timeline as primary
+- Inherit version and superuser password from primary
+- Can have their own VM size and storage
+- Use the same firewall rules as primary
+
+## Read Replica Properties
+
+### Shared Configuration
+
+Read replicas inherit from the primary:
+
+```ruby
+# From prog/postgres/postgres_resource_nexus.rb:28-50
+if parent_id.nil?
+  # Primary database
+  superuser_password = SecureRandom.urlsafe_base64(15)
+  timeline_id = Prog::Postgres::PostgresTimelineNexus.assemble(
+    location_id: location.id
+  ).id
+  timeline_access = "push"  # Primary can write to timeline
+  target_version = target_version
+else
+  # Read replica
+  parent = PostgresResource[parent_id]
+  
+  # Version validation
+  if target_version && target_version != parent.version
+    fail Validation::ValidationFailed.new({
+      version: "Version must be the same as the parent"
+    })
+  end
+  
+  # Inherit from primary
+  superuser_password = parent.superuser_password  # Same password
+  timeline_id = parent.timeline.id                 # Same timeline
+  timeline_access = "fetch"                        # Read-only access
+  target_version = parent.version                  # Same version
+end
+```
+
+<ParamField path="parent_id" type="uuid">
+  Reference to the primary database. Null for primary databases.
+</ParamField>
+
+<ParamField path="timeline_access" type="string">
+  - `push`: Primary server can write WAL to timeline
+  - `fetch`: Replica server reads WAL from timeline
+</ParamField>
+
+<ParamField path="restore_target" type="timestamp">
+  If set, this is a point-in-time restore, not a live read replica. 
+  
+  Read replicas have `restore_target: nil`.
+</ParamField>
+
+## Replication Configuration
+
+### Primary Server Configuration
+
+The primary server is configured for streaming replication:
+
+```ruby
+# From model/postgres/postgres_server.rb:98-106
+if primary?
+  caught_up_standbys = resource.servers.select { 
+    it.standby? && it.synchronization_status == "ready" 
+  }
+  
+  if resource.ha_type == PostgresResource::HaType::SYNC
+    # Synchronous replication
+    configs[:synchronous_standby_names] = "'ANY 1 (#{caught_up_standbys.map(&:ubid).join(",")})'"
+  end
+  
+  if version.to_i >= 17
+    # Synchronized standby slots (PG17+)
+    configs[:synchronized_standby_slots] = "'#{caught_up_standbys.map(&:ubid).join(",")}'"
+  end
+end
+```
+
+### Standby Server Configuration
+
+Replica servers connect to the primary:
+
+```ruby
+# From postgres_server.rb:108-111
+if standby?
+  configs[:primary_conninfo] = "'#{resource.replication_connection_string(application_name: ubid)}'"
+  configs[:primary_slot_name] = "'#{ubid}'" if physical_slot_ready
+end
+```
+
+### Replication Connection String
+
+```ruby
+# From postgres_resource.rb:112-123
+def replication_connection_string(application_name:)
+  query_parameters = {
+    sslrootcert: "/etc/ssl/certs/ca.crt",
+    sslcert: "/etc/ssl/certs/server.crt",
+    sslkey: "/etc/ssl/certs/server.key",
+    sslmode: dns_zone ? "verify-full" : "require",
+    dbname: "postgres",
+    application_name:
+  }.map { |k, v| "#{k}=#{v}" }.join("&")
+
+  URI::Generic.build2(
+    scheme: "postgres", 
+    userinfo: "ubi_replication", 
+    host: dns_zone ? identity : representative_server.vm.ip4_string, 
+    query: query_parameters
+  ).to_s
+end
+```
+
+<Warning>
+  Replication uses certificate-based authentication with the `ubi_replication` user. TLS is required with full certificate verification when DNS is available.
+</Warning>
+
+## Replication Slots
+
+Physical replication slots prevent WAL deletion:
+
+```ruby
+# From postgres_server.rb:110
+configs[:primary_slot_name] = "'#{ubid}'" if physical_slot_ready
+```
+
+**Benefits**:
+- Primary retains WAL needed by replica
+- Replica can reconnect after downtime without re-initialization
+- Prevents WAL segments from being deleted too early
+
+**Slot Creation** (postgres_server.rb:128):
+```ruby
+physical_slots: caught_up_standbys&.map(&:ubid)
+```
+
+Each standby gets a slot named by its UBID.
+
+## Provisioning Standby Servers
+
+### Server Allocation
+
+```ruby
+# From postgres_resource.rb:125-133
+def provision_new_standby
+  timeline_id = read_replica? ? parent.timeline.id : timeline.id
+  Prog::Postgres::PostgresServerNexus.assemble(
+    resource_id: id,
+    timeline_id:,
+    timeline_access: "fetch",
+    **new_server_exclusion_filters.to_h
+  )
+end
+```
+
+### Target Server Count
+
+```ruby
+# From postgres_resource.rb:135-141
+def target_standby_count
+  Option::POSTGRES_HA_OPTIONS[ha_type].standby_count
+end
+
+def target_server_count
+  target_standby_count + 1  # Primary + standbys
+end
+```
+
+**HA Types**:
+- `none`: 0 standbys (1 server total)
+- `async`: 1 standby (2 servers total)
+- `sync`: 1 standby (2 servers total)
+
+## Read Replica Readiness
+
+A primary must meet certain criteria before allowing read replicas:
+
+```ruby
+# From postgres_resource.rb:235-237
+def ready_for_read_replica?
+  !needs_convergence? && 
+    !PostgresTimeline.earliest_restore_time(timeline).nil?
+end
+```
+
+**Requirements**:
+1. Database is not undergoing changes (convergence)
+2. At least one base backup exists in object storage
+
+<Steps>
+  <Step title="Wait for Initial Backup">
+    The primary must complete its first backup before replicas can be created:
+    
+    ```ruby
+    timeline.latest_backup_started_at.present?
+    ```
+  </Step>
+
+  <Step title="Check Convergence State">
+    The database must not be upgrading or changing configuration:
+    
+    ```ruby
+    def needs_convergence?
+      needs_upgrade = version.to_i < target_version.to_i && !ongoing_failover?
+      servers.any? { it.needs_recycling? } || 
+        servers.count != target_server_count || 
+        needs_upgrade
+    end
+    ```
+  </Step>
+
+  <Step title="Create Replica">
+    Once ready, create the read replica with the same timeline.
+  </Step>
+</Steps>
+
+## Promoting Read Replicas
+
+Promote a read replica to a standalone database:
+
+```bash
+ubi pg us-east/replica-name promote-read-replica
+```
+
+**CLI Implementation**:
+```ruby
+# From cli-commands/pg/post/promote-read-replica.rb
+UbiCli.on("pg").run_on("promote-read-replica") do
+  desc "Promote a read replica to a standalone database"
+  
+  run do
+    sdk_object.promote
+    response("Read replica promotion initiated")
+  end
+end
+```
+
+### Promotion Process
+
+```ruby
+# From prog/postgres/postgres_resource_nexus.rb:293-299
+when_promote_set? do
+  if postgres_resource.read_replica?
+    postgres_resource.servers.each(&:incr_promote)  # Tell all servers to promote
+    postgres_resource.update(parent_id: nil)        # Detach from parent
+  end
+  decr_promote
+end
+```
+
+<Steps>
+  <Step title="Trigger Promotion">
+    Set the `promote` semaphore on the replica:
+    
+    ```ruby
+    postgres_resource.incr_promote
+    ```
+  </Step>
+
+  <Step title="Promote Servers">
+    Each server exits recovery mode and becomes a primary:
+    
+    ```ruby
+    postgres_resource.servers.each(&:incr_promote)
+    ```
+  </Step>
+
+  <Step title="Update Parent Reference">
+    Remove the parent_id to make this a standalone database:
+    
+    ```ruby
+    postgres_resource.update(parent_id: nil)
+    ```
+  </Step>
+
+  <Step title="Timeline Transition">
+    The promoted database continues with the same timeline but can now accept writes.
+  </Step>
+</Steps>
+
+<Warning>
+  After promotion, the replica becomes a fully independent database. It will no longer receive updates from the original primary.
+</Warning>
+
+## Synchronization States
+
+Replica servers track their sync status:
+
+```ruby
+# From postgres_resource.rb:99
+caught_up_standbys = resource.servers.select { 
+  it.standby? && it.synchronization_status == "ready" 
+}
+```
+
+**Synchronization States**:
+- `initializing`: Server is being provisioned
+- `catching_up`: Server is replaying WAL to catch up
+- `ready`: Server is caught up and ready for queries
+- `unknown`: Cannot determine sync status
+
+## Standby Timeline Access
+
+Servers have different timeline access modes:
+
+```ruby
+# From model/postgres/postgres_timeline.rb:9
+one_to_one :leader, class: :PostgresServer, 
+           key: :timeline_id, 
+           conditions: {timeline_access: "push"}
+```
+
+<ParamField path="push" type="timeline_access">
+  Server can write WAL to the timeline (primary only).
+</ParamField>
+
+<ParamField path="fetch" type="timeline_access">
+  Server reads WAL from the timeline (replicas and PITR restores).
+</ParamField>
+
+## Multi-Region Read Replicas
+
+Read replicas can be created in different regions:
+
+```bash
+ubi pg us-east/production-db create-read-replica eu-central-replica
+```
+
+**Considerations**:
+- Cross-region replication may have higher latency
+- Replicas use the same timeline/backup storage
+- WAL is streamed over encrypted connections
+- Replicas can be promoted to independent databases
+
+## Storage Auto-Scaling with Replicas
+
+When a primary database auto-scales storage, replicas are scaled simultaneously:
+
+```ruby
+# From postgres_resource.rb:292-294
+unless storage_auto_scale_canceled_set?
+  update(target_vm_size:, target_storage_size_gib:)
+  read_replicas_dataset.update(target_vm_size:, target_storage_size_gib:)
+end
+```
+
+This ensures replicas have sufficient storage to receive updates from the primary.
+
+## Failover with Read Replicas
+
+In HA configurations, standby servers can take over:
+
+```ruby
+# From postgres_resource.rb:208-210
+def ongoing_failover?
+  servers.any? { it.taking_over? }
+end
+```
+
+During failover:
+1. Primary becomes unavailable
+2. Standby server is promoted to primary
+3. DNS records are updated
+4. New standby is provisioned
+
+## Monitoring Replication
+
+Check replication lag and status:
+
+```sql
+-- On primary
+SELECT 
+  application_name,
+  client_addr,
+  state,
+  sync_state,
+  pg_wal_lsn_diff(pg_current_wal_lsn(), sent_lsn) AS send_lag,
+  pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn) AS replay_lag
+FROM pg_stat_replication;
+
+-- On replica
+SELECT 
+  pg_is_in_recovery(),
+  pg_wal_lsn_diff(pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn()) AS lag_bytes;
+```
+
+## Best Practices
+
+### Read Replica Sizing
+
+Replicas can be smaller than the primary for read-only workloads:
+
+```bash
+# Primary: standard-8 (8 vCPU)
+ubi pg us-east/production-db create
+
+# Replica: standard-4 (4 vCPU) for read queries
+ubi pg us-east/production-db create-read-replica read-replica
+```
+
+### Connection Pooling
+
+Use PgBouncer (port 6432) for read replicas:
+
+```bash
+psql postgres://postgres:PASSWORD@replica.ubid.hostname:6432/postgres
+```
+
+This improves connection handling for read-heavy workloads.
+
+### Read Replica Promotion
+
+Promote a replica when:
+- Testing disaster recovery procedures
+- Creating a development/staging environment
+- Migrating to a new region
+
+<Warning>
+  Promotion breaks replication. The promoted database becomes independent and will not receive further updates from the original primary.
+</Warning>
+
+## Troubleshooting
+
+### Replication Lag
+
+If replica is falling behind:
+
+1. Check network connectivity between primary and replica
+2. Verify replica has sufficient IOPS
+3. Check for long-running transactions on replica:
+   ```sql
+   SELECT * FROM pg_stat_activity WHERE state != 'idle';
+   ```
+
+### Broken Replication
+
+If replication breaks:
+
+1. Check replication slot exists on primary:
+   ```sql
+   SELECT * FROM pg_replication_slots;
+   ```
+
+2. Verify WAL is available:
+   ```sql
+   SELECT pg_walfile_name(restart_lsn) FROM pg_replication_slots;
+   ```
+
+3. Check replica logs for errors:
+   ```bash
+   tail -f /dat/17/data/pg_log/postgresql.log
+   ```
+
+## See Also
+
+- [Managed PostgreSQL](/databases/managed-postgres) - Database creation and configuration
+- [Backups](/databases/backups) - Backup and restore operations

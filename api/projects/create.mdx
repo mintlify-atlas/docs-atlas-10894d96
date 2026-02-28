@@ -1,0 +1,91 @@
+---
+title: Create Project
+api: POST /project
+description: Create a new project
+---
+
+Creates a new project with the specified name.
+
+## Request Body
+
+<ParamField body="name" type="string" required>
+  Name for the new project. Must match pattern: `^[a-zA-Z0-9](?:[a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?$`
+  
+  - Must start and end with alphanumeric characters
+  - Can contain hyphens in the middle
+  - Maximum length: 63 characters
+  
+  Example: `my-project-name`
+</ParamField>
+
+## Response
+
+<ResponseField name="id" type="string" required>
+  Unique identifier for the created project (format: `pj` followed by 24 characters)
+  
+  Example: `pjkkmx0f2vke4h36nk9cm8v8q0`
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  Name of the project
+  
+  Example: `my-project`
+</ResponseField>
+
+<ResponseField name="credit" type="number" required>
+  Remaining credit for the project in USD
+  
+  Example: `25.4`
+</ResponseField>
+
+<ResponseField name="discount" type="integer" required>
+  Discount percentage applied to the project
+  
+  Example: `10`
+</ResponseField>
+
+<RequestExample>
+
+```bash curl
+curl -X POST https://api.ubicloud.com/project \
+  -H "Authorization: Bearer YOUR_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "my-project-name"
+  }'
+```
+
+```json Request Body
+{
+  "name": "my-project-name"
+}
+```
+
+</RequestExample>
+
+<ResponseExample>
+
+```json 200 OK
+{
+  "id": "pjkkmx0f2vke4h36nk9cm8v8q0",
+  "name": "my-project-name",
+  "credit": 0.0,
+  "discount": 0
+}
+```
+
+```json 400 Bad Request
+{
+  "error": {
+    "code": 400,
+    "message": "Validation failed",
+    "type": "ValidationError",
+    "details": {
+      "field": "name",
+      "reason": "Name must match pattern"
+    }
+  }
+}
+```
+
+</ResponseExample>

@@ -1,0 +1,93 @@
+---
+title: List Projects
+api: GET /project
+description: Retrieve a list of all projects
+---
+
+Returns a paginated list of all projects accessible with your API credentials.
+
+## Query Parameters
+
+<ParamField query="start_after" type="string">
+  Start listing after this resource ID for pagination
+</ParamField>
+
+<ParamField query="page_size" type="integer" default="10">
+  Number of items to return per page
+</ParamField>
+
+<ParamField query="order_column" type="string" default="id">
+  Column to order results by
+</ParamField>
+
+## Response
+
+<ResponseField name="count" type="integer" required>
+  Total number of projects returned
+</ResponseField>
+
+<ResponseField name="items" type="array" required>
+  Array of project objects
+  
+  <ResponseField name="id" type="string" required>
+    Unique identifier for the project (format: `pj` followed by 24 characters)
+    
+    Example: `pjkkmx0f2vke4h36nk9cm8v8q0`
+  </ResponseField>
+  
+  <ResponseField name="name" type="string" required>
+    Name of the project. Must match pattern: `^[a-zA-Z0-9](?:[a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?$`
+    
+    Example: `my-project`
+  </ResponseField>
+  
+  <ResponseField name="credit" type="number" required>
+    Remaining credit for the project in USD
+    
+    Example: `25.4`
+  </ResponseField>
+  
+  <ResponseField name="discount" type="integer" required>
+    Discount percentage applied to the project
+    
+    Example: `10`
+  </ResponseField>
+</ResponseField>
+
+<RequestExample>
+
+```bash curl
+curl https://api.ubicloud.com/project \
+  -H "Authorization: Bearer YOUR_API_TOKEN"
+```
+
+```bash curl (with pagination)
+curl "https://api.ubicloud.com/project?page_size=20&order_column=name" \
+  -H "Authorization: Bearer YOUR_API_TOKEN"
+```
+
+</RequestExample>
+
+<ResponseExample>
+
+```json 200 OK
+{
+  "count": 2,
+  "items": [
+    {
+      "id": "pjkkmx0f2vke4h36nk9cm8v8q0",
+      "name": "my-project",
+      "credit": 25.4,
+      "discount": 10
+    },
+    {
+      "id": "pj7td83em22qfw9pq5xyfqb7xx",
+      "name": "production-project",
+      "credit": 100.0,
+      "discount": 0
+    }
+  ]
+}
+```
+
+</ResponseExample>

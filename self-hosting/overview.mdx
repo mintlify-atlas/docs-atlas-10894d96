@@ -1,0 +1,81 @@
+---
+title: Self-Hosting Overview
+description: Build your own open source cloud with Ubicloud
+---
+
+Ubicloud is an open source cloud that can run anywhere. You can build your own cloud by deploying Ubicloud's control plane and cloudifying bare metal servers.
+
+## What is Ubicloud?
+
+Ubicloud is an open alternative to cloud providers, like what Linux is to proprietary operating systems. It provides IaaS cloud features on bare metal providers, such as Hetzner, Leaseweb, and AWS Bare Metal.
+
+## Architecture
+
+Ubicloud follows an established architectural pattern for building public cloud services:
+
+- **Control Plane**: Manages data plane services and resources. This is a Ruby program that stores its data in Postgres. The control plane uses:
+  - [Roda](https://roda.jeremyevans.net/) for HTTP requests
+  - [Sequel](http://sequel.jeremyevans.net/) for database access
+  - [Rodauth](http://rodauth.jeremyevans.net/) for web authentication
+  - [net-ssh](https://github.com/net-ssh/net-ssh) for communication with data plane servers
+
+- **Data Plane**: Leverages open source software to provide cloud services:
+  - [Cloud Hypervisor](https://github.com/cloud-hypervisor/cloud-hypervisor) as the virtual machine monitor (VMM)
+  - [SPDK](https://spdk.io) for virtualized block storage
+  - Linux nftables for firewalls and load balancers
+  - IPsec tunneling for encrypted private networking
+
+- **Cloud Console**: Server-side web app built with Tailwind CSS and jQuery for interactivity
+
+## Cloud Services
+
+Ubicloud currently provides:
+
+### Elastic Compute
+The control plane communicates with Linux bare metal servers using SSH. Each VMM instance is contained within Linux namespaces for isolation and security.
+
+### Networking
+IPsec tunneling establishes encrypted private network environments with dual-stack IPv4/IPv6 support. Each customer's VMs operate in their own networking namespace.
+
+### Block Storage
+SPDK provides non-replicated block storage to VMs with enterprise features like snapshot and replication planned for the future. Data encryption keys are encrypted at rest.
+
+### Attribute-Based Access Control (ABAC)
+Define attributes, roles, and permissions for users with fine-grained access to resources.
+
+## Two Ways to Use Ubicloud
+
+<CardGroup cols={2}>
+  <Card title="Managed Platform" icon="cloud" href="https://console.ubicloud.com">
+    Use Ubicloud's managed service without installing anything. We pass along the underlying provider's benefits like pricing and location.
+  </Card>
+  <Card title="Self-Hosted" icon="server" href="/self-hosting/cloudify-servers">
+    Build your own cloud on bare metal servers from providers like Hetzner, Leaseweb, or AWS Bare Metal.
+  </Card>
+</CardGroup>
+
+## Why Self-Host?
+
+Self-hosting Ubicloud gives you:
+
+- **Cost Savings**: Run workloads at ~3x cheaper than AWS
+- **Portability**: Build a cloud for security or compliance reasons
+- **Control**: Return control of your infrastructure back to you
+- **Open Source**: Avoid vendor lock-in with transparent, open source software
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Cloudify Servers" icon="server" href="/self-hosting/cloudify-servers">
+    Learn how to cloudify bare metal servers
+  </Card>
+  <Card title="Supported Providers" icon="building" href="/self-hosting/providers">
+    See which providers work with Ubicloud
+  </Card>
+  <Card title="Development Setup" icon="code" href="/guides/development-setup">
+    Set up a development environment
+  </Card>
+  <Card title="Docker Deployment" icon="docker" href="/guides/docker-deployment">
+    Deploy with Docker Compose
+  </Card>
+</CardGroup>

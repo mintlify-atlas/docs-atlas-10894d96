@@ -1,0 +1,46 @@
+---
+title: Delete VM
+api: DELETE /project/{project_id}/location/{location}/vm/{vm_reference}
+---
+
+Delete a specific virtual machine.
+
+## Path Parameters
+
+<ParamField path="project_id" type="string" required>
+  ID of the project
+  
+  Example: `pjkkmx0f2vke4h36nk9cm8v8q0`
+  
+  Pattern: `^pj[0-9a-hj-km-np-tv-z]{24}$`
+</ParamField>
+
+<ParamField path="location" type="string" required>
+  The Ubicloud location/region
+  
+  Example: `eu-central-h1`
+</ParamField>
+
+<ParamField path="vm_reference" type="string" required>
+  Virtual machine ID or name
+  
+  Example: `my-vm-name` or `vmn30gjk1d1e2jj34v9x0dq4rp`
+</ParamField>
+
+## Response
+
+Returns a `204 No Content` status code on successful deletion.
+
+<CodeGroup>
+```bash cURL (by name)
+curl -X DELETE "https://api.ubicloud.com/project/pjkkmx0f2vke4h36nk9cm8v8q0/location/eu-central-h1/vm/my-vm-name" \
+  -H "Authorization: Bearer $UBICLOUD_API_KEY" \
+  -H "Content-Type: application/json"
+```
+
+```bash cURL (by ID)
+curl -X DELETE "https://api.ubicloud.com/project/pjkkmx0f2vke4h36nk9cm8v8q0/location/eu-central-h1/vm/vmhfy8gff8c67hasb0eez2k1pd" \
+  -H "Authorization: Bearer $UBICLOUD_API_KEY" \
+  -H "Content-Type: application/json"
+```
+</CodeGroup>

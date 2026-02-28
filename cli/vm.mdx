@@ -1,0 +1,516 @@
+---
+title: 'Virtual Machine Commands'
+description: 'Create and manage virtual machines with the Ubicloud CLI'
+icon: 'server'
+---
+
+## Overview
+
+Manage virtual machines on Ubicloud. The `vm` commands allow you to create, configure, and manage VMs across different locations.
+
+## List Virtual Machines
+
+List all virtual machines in your account:
+
+```bash
+ubi vm list
+```
+
+<ParamField path="--no-headers" type="flag">
+  Don't display column headers in output.
+</ParamField>
+
+**Output columns:**
+- `location` - Datacenter location
+- `name` - VM name
+- `id` - Unique VM identifier
+- `ip4` - IPv4 address
+- `ip6` - IPv6 address
+
+## Create a Virtual Machine
+
+Create a new virtual machine:
+
+```bash
+ubi vm location/vm-name create [options] public-key
+```
+
+### Arguments
+
+<ParamField path="location/vm-name" type="string" required>
+  Location and name for the VM (e.g., `eu-central-h1/my-vm`).
+</ParamField>
+
+<ParamField path="public-key" type="string" required>
+  SSH public key for access. Can be:
+  - The actual public key: `"$(cat ~/.ssh/id_ed25519.pub)"`
+  - A registered SSH key name: `my-registered-key`
+  - Multiple keys from authorized_keys: `"$(cat ~/.ssh/authorized_keys)"`
+</ParamField>
+
+### Options
+
+<ParamField path="-b, --boot-image" type="string" default="ubuntu-noble">
+  Operating system image to use.
+  
+  **Available images:**
+  - `ubuntu-noble` - Ubuntu 24.04 LTS
+  - `ubuntu-jammy` - Ubuntu 22.04 LTS
+  - `ubuntu-focal` - Ubuntu 20.04 LTS
+  - `almalinux-9` - AlmaLinux 9
+  - `almalinux-8` - AlmaLinux 8
+</ParamField>
+
+<ParamField path="-s, --size" type="string" default="standard-2">
+  VM size (CPU and memory).
+  
+  **Common sizes:**
+  - `standard-2` - 2 vCPU, 4 GB RAM
+  - `standard-4` - 4 vCPU, 8 GB RAM
+  - `standard-8` - 8 vCPU, 16 GB RAM
+  - `standard-16` - 16 vCPU, 32 GB RAM
+  - `standard-32` - 32 vCPU, 64 GB RAM
+  - `standard-64` - 64 vCPU, 128 GB RAM
+</ParamField>
+
+<ParamField path="-S, --storage-size" type="integer" default="20">
+  Root disk size in GB.
+  
+  **Valid values:** 20, 40, 60, 80, 100, 120, 140, 160, 180, 200, 250, 300, 350, 400, 500, 600, 700, 800, 900, 1000
+</ParamField>
+
+<ParamField path="-u, --unix-user" type="string" default="ubi">
+  Default username for SSH connections.
+</ParamField>
+
+<ParamField path="-p, --private-subnet-id" type="string">
+  Place VM in a specific private subnet. Accepts subnet ID or name.
+</ParamField>
+
+<ParamField path="-i, --init-script" type="string">
+  Cloud-init script to run on first boot.
+</ParamField>
+
+<ParamField path="-6, --ipv6-only" type="flag">
+  Create VM with only IPv6 (no IPv4 address).
+</ParamField>
+
+### Examples
+
+<CodeGroup>
+```bash Basic VM
+# Create a VM with default settings
+ubi vm eu-central-h1/my-vm create "$(cat ~/.ssh/id_ed25519.pub)"
+```
+
+```bash Custom Size and Storage
+# Create a larger VM with more storage
+ubi vm us-east-1/large-vm create \
+  --size standard-16 \
+  --storage-size 500 \
+  "$(cat ~/.ssh/id_rsa.pub)"
+```
+
+```bash With Init Script
+# Create VM with initialization script
+ubi vm eu-central-h1/web-server create \
+  --init-script "$(cat setup.sh)" \
+  my-registered-key
+```
+
+```bash Different OS
+# Create VM with AlmaLinux
+ubi vm us-west-1/alma-vm create \
+  --boot-image almalinux-9 \
+  --size standard-8 \
+  "$(cat ~/.ssh/id_ed25519.pub)"
+```
+
+```bash IPv6 Only
+# Create VM without IPv4
+ubi vm eu-central-h1/ipv6-vm create \
+  --ipv6-only \
+  "$(cat ~/.ssh/id_ed25519.pub)"
+```
+
+```bash Private Subnet
+# Create VM in private subnet
+ubi vm eu-central-h1/private-vm create \
+  --private-subnet-id my-subnet \
+  "$(cat ~/.ssh/id_ed25519.pub)"
+```
+</CodeGroup>
+
+## Show VM Details
+
+Display detailed information about a virtual machine:
+
+```bash
+ubi vm (location/vm-name | vm-id) show [options]
+```
+
+### Options
+
+<ParamField path="-f, --fields" type="string">
+  Comma-separated list of fields to display.
+  
+  **Available fields:**
+  - `id` - VM identifier
+  - `name` - VM name
+  - `state` - Current state
+  - `location` - Datacenter location
+  - `size` - VM size
+  - `unix-user` - Default SSH username
+  - `storage-size-gib` - Storage size in GiB
+  - `ip6` - IPv6 address
+  - `ip4-enabled` - Whether IPv4 is enabled
+  - `ip4` - IPv4 address
+  - `private-ipv4` - Private IPv4 address
+  - `private-ipv6` - Private IPv6 address
+  - `subnet` - Associated subnet
+  - `firewalls` - Attached firewalls
+</ParamField>
+
+<ParamField path="-w, --firewall-fields" type="string">
+  Comma-separated list of firewall fields to display.
+  
+  **Available fields:** `id`, `name`, `description`, `location`, `path`, `firewall-rules`
+</ParamField>
+
+<ParamField path="-r, --rule-fields" type="string">
+  Comma-separated list of firewall rule fields to display.
+  
+  **Available fields:** `id`, `cidr`, `port-range`
+</ParamField>
+
+### Examples
+
+<CodeGroup>
+```bash Show All Details
+ubi vm eu-central-h1/my-vm show
+```
+
+```bash Specific Fields
+# Show only IP addresses and state
+ubi vm my-vm-id show --fields ip4,ip6,state
+```
+
+```bash With Firewall Details
+# Show VM with detailed firewall information
+ubi vm eu-central-h1/my-vm show \
+  --firewall-fields id,name,firewall-rules \
+  --rule-fields cidr,port-range
+```
+</CodeGroup>
+
+## SSH into a VM
+
+Connect to a virtual machine using SSH:
+
+```bash
+ubi vm (location/vm-name | vm-id) [options] ssh [ssh-options --] [remote-cmd [args...]]
+```
+
+### Options
+
+<ParamField path="-u, --user" type="string">
+  Override the default username.
+</ParamField>
+
+<ParamField path="-4, --ip4" type="flag">
+  Use IPv4 address (default if available).
+</ParamField>
+
+<ParamField path="-6, --ip6" type="flag">
+  Use IPv6 address.
+</ParamField>
+
+### Examples
+
+<CodeGroup>
+```bash Basic SSH
+# Connect to VM
+ubi vm eu-central-h1/my-vm ssh
+```
+
+```bash Custom User
+# Connect as root
+ubi vm eu-central-h1/my-vm --user root ssh
+```
+
+```bash IPv6 Connection
+# Force IPv6
+ubi vm eu-central-h1/my-vm -6 ssh
+```
+
+```bash Run Remote Command
+# Execute command without interactive session
+ubi vm eu-central-h1/my-vm ssh -- uptime
+```
+
+```bash SSH with Options
+# Pass SSH options (after --)
+ubi vm eu-central-h1/my-vm ssh -A -L 8080:localhost:80 --
+```
+
+```bash Port Forwarding
+# Forward local port 8080 to VM port 80
+ubi vm eu-central-h1/my-vm ssh -L 8080:localhost:80 --
+```
+</CodeGroup>
+
+<Note>
+SSH options must be specified before `--`. Arguments after `--` are passed directly to the SSH command.
+</Note>
+
+## Copy Files (SCP)
+
+Copy files to or from a virtual machine:
+
+```bash
+ubi vm (location/vm-name | vm-id) [options] scp [scp-options] (local-path :remote-path | :remote-path local-path)
+```
+
+### Usage
+
+- Remote paths start with `:` (e.g., `:~/file.txt`)
+- Exactly one path must be remote
+- SCP options go before paths
+
+### Examples
+
+<CodeGroup>
+```bash Upload File
+# Copy local file to VM
+ubi vm eu-central-h1/my-vm scp local-file.txt :~/remote-file.txt
+```
+
+```bash Download File
+# Copy file from VM to local
+ubi vm eu-central-h1/my-vm scp :~/remote-file.txt ./local-file.txt
+```
+
+```bash Upload Directory
+# Copy directory recursively
+ubi vm eu-central-h1/my-vm scp -r ./local-dir :~/remote-dir
+```
+
+```bash Download Directory
+# Copy directory from VM
+ubi vm eu-central-h1/my-vm scp -r :~/remote-dir ./local-dir
+```
+
+```bash With Custom User
+# Copy as different user
+ubi vm eu-central-h1/my-vm --user root scp config.yaml :/etc/app/config.yaml
+```
+
+```bash IPv6
+# Use IPv6 address
+ubi vm eu-central-h1/my-vm -6 scp backup.tar.gz :~/backup.tar.gz
+```
+</CodeGroup>
+
+## SFTP Session
+
+Start an interactive SFTP session:
+
+```bash
+ubi vm (location/vm-name | vm-id) [options] sftp
+```
+
+### Examples
+
+<CodeGroup>
+```bash Basic SFTP
+ubi vm eu-central-h1/my-vm sftp
+```
+
+```bash Custom User
+ubi vm eu-central-h1/my-vm --user admin sftp
+```
+</CodeGroup>
+
+## Restart a VM
+
+Restart a running virtual machine:
+
+```bash
+ubi vm (location/vm-name | vm-id) restart
+```
+
+### Example
+
+```bash
+ubi vm eu-central-h1/my-vm restart
+```
+
+## Rename a VM
+
+Change the name of a virtual machine:
+
+```bash
+ubi vm (location/vm-name | vm-id) rename new-name
+```
+
+### Example
+
+```bash
+ubi vm eu-central-h1/old-name rename new-name
+```
+
+<Note>
+The location cannot be changed. Only the VM name is updated.
+</Note>
+
+## Delete a VM
+
+Permanently delete a virtual machine:
+
+```bash
+ubi vm (location/vm-name | vm-id) destroy
+```
+
+### Example
+
+```bash
+ubi vm eu-central-h1/my-vm destroy
+```
+
+<Warning>
+This operation is irreversible. All data on the VM will be lost.
+</Warning>
+
+## VM States
+
+Virtual machines can be in the following states:
+
+- **running** - VM is active and accessible
+- **creating** - VM is being provisioned
+- **starting** - VM is booting up
+- **stopping** - VM is shutting down
+- **stopped** - VM is powered off
+- **restarting** - VM is rebooting
+- **deleting** - VM is being destroyed
+- **failed** - VM encountered an error
+
+## Best Practices
+
+<AccordionGroup>
+  <Accordion title="Use Descriptive Names">
+    Choose names that indicate the VM's purpose:
+    ```bash
+    ubi vm eu-central-h1/web-prod-01 create ...
+    ubi vm eu-central-h1/db-primary create ...
+    ubi vm eu-central-h1/worker-queue create ...
+    ```
+  </Accordion>
+
+  <Accordion title="Register SSH Keys">
+    Instead of passing the full public key each time, register it:
+    ```bash
+    # Register key once
+    ubi sk my-key create "$(cat ~/.ssh/id_ed25519.pub)"
+    
+    # Use registered key
+    ubi vm eu-central-h1/my-vm create my-key
+    ```
+  </Accordion>
+
+  <Accordion title="Use Init Scripts for Configuration">
+    Automate initial setup with cloud-init:
+    ```bash
+    cat > init.sh <<'EOF'
+    #!/bin/bash
+    apt-get update
+    apt-get install -y docker.io
+    systemctl enable docker
+    systemctl start docker
+    EOF
+    
+    ubi vm eu-central-h1/docker-host create \
+      --init-script "$(cat init.sh)" \
+      my-key
+    ```
+  </Accordion>
+
+  <Accordion title="Choose Appropriate Sizes">
+    Start with smaller sizes and scale up if needed:
+    - Development/testing: `standard-2`
+    - Production web servers: `standard-4` to `standard-8`
+    - Databases: `standard-16` or higher
+    - Compute-intensive: `standard-32` or higher
+  </Accordion>
+
+  <Accordion title="Plan Storage Needs">
+    Choose storage size based on your needs:
+    - OS and basic apps: 20-40 GB
+    - Application servers: 60-100 GB
+    - Database servers: 200+ GB
+    - Log/data storage: 500+ GB
+  </Accordion>
+</AccordionGroup>
+
+## Troubleshooting
+
+### Cannot Connect via SSH
+
+If SSH connection fails:
+
+1. Check VM state:
+   ```bash
+   ubi vm eu-central-h1/my-vm show --fields state
+   ```
+
+2. Verify IP address:
+   ```bash
+   ubi vm eu-central-h1/my-vm show --fields ip4,ip6
+   ```
+
+3. Check firewall rules:
+   ```bash
+   ubi vm eu-central-h1/my-vm show --firewall-fields firewall-rules
+   ```
+
+4. Try IPv6 if IPv4 fails:
+   ```bash
+   ubi vm eu-central-h1/my-vm -6 ssh
+   ```
+
+### Invalid SSH Key Error
+
+If you get "Invalid SSH public key provided":
+
+1. Verify key format:
+   ```bash
+   cat ~/.ssh/id_ed25519.pub
+   # Should start with: ssh-ed25519 AAAA...
+   ```
+
+2. Check for extra whitespace:
+   ```bash
+   ubi vm eu-central-h1/my-vm create "$(cat ~/.ssh/id_ed25519.pub | tr -d '\n')"
+   ```
+
+3. Use a registered key instead:
+   ```bash
+   ubi sk my-key create "$(cat ~/.ssh/id_ed25519.pub)"
+   ubi vm eu-central-h1/my-vm create my-key
+   ```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="SSH Keys" icon="key" href="/cli/ssh-key">
+    Register and manage SSH keys
+  </Card>
+  <Card title="Firewalls" icon="shield" href="/cli/firewall">
+    Configure network access rules
+  </Card>
+  <Card title="Private Subnets" icon="network-wired" href="/cli/private-subnet">
+    Create isolated networks
+  </Card>
+  <Card title="Load Balancers" icon="scale-balanced" href="/cli/load-balancer">
+    Distribute traffic across VMs
+  </Card>
+</CardGroup>

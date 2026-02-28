@@ -1,0 +1,447 @@
+---
+title: SSH Keys
+description: Manage SSH public keys for secure VM access on Ubicloud
+---
+
+## Overview
+
+SSH keys provide secure, password-free authentication to your virtual machines. Ubicloud allows you to register SSH public keys at the project level and use them when creating VMs.
+
+## SSH Key Management
+
+### Registering SSH Keys
+
+Register your SSH public keys for easy reuse across multiple VMs:
+
+<CodeGroup>
+```bash Generate new SSH key
+ssh-keygen -t ed25519 -C "your-email@example.com"
+```
+
+```bash View your public key
+cat ~/.ssh/id_ed25519.pub
+```
+</CodeGroup>
+
+### Key Format Requirements
+
+Ubicloud accepts standard SSH public key formats:
+
+- **ED25519** (recommended): `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIxxxxxxx comment`
+- **RSA**: `ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQxxxxxxx comment`
+- **ECDSA**: `ecdsa-sha2-nistp256 AAAAE2VjZHNhLXxxxxxxx comment`
+
+Keys must:
+- Be valid SSH public key format
+- Include key type, key data, and optional comment
+- Not be empty or whitespace only
+
+## Using SSH Keys with VMs
+
+### Option 1: Inline Public Key
+
+Provide the SSH public key directly when creating a VM:
+
+<CodeGroup>
+```bash Using key file content
+ubi vm eu-central-h1/my-vm create "$(cat ~/.ssh/id_ed25519.pub)"
+```
+
+```bash Using authorized_keys file
+ubi vm eu-central-h1/my-vm create "$(cat ~/.ssh/authorized_keys)"
+```
+
+```bash Using literal key
+ubi vm eu-central-h1/my-vm create "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIxxxxxxx user@host"
+```
+</CodeGroup>
+
+### Option 2: Registered Key Name
+
+Register keys in your project and reference them by name:
+
+<Steps>
+  <Step title="Register SSH key">
+    Add your SSH public key to the project with a memorable name.
+  </Step>
+  
+  <Step title="Create VM with key name">
+    Reference the registered key by name when creating VMs.
+  </Step>
+</Steps>
+
+```bash Create VM with registered key
+ubi vm eu-central-h1/my-vm create my-registered-key-name
+```
+
+## API Management
+
+### Registering Keys via API
+
+<CodeGroup>
+```bash Register SSH key
+curl -X POST https://api.ubicloud.com/project/prj123/ssh-public-key \
+  -H "Authorization: Bearer $UBICLOUD_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "my-workstation-key",
+    "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIxxxxxxx user@workstation"
+  }'
+```
+
+```bash List registered keys
+curl -X GET https://api.ubicloud.com/project/prj123/ssh-public-key \
+  -H "Authorization: Bearer $UBICLOUD_API_TOKEN"
+```
+
+```bash Get specific key
+curl -X GET https://api.ubicloud.com/project/prj123/ssh-public-key/my-workstation-key \
+  -H "Authorization: Bearer $UBICLOUD_API_TOKEN"
+```
+
+```bash Delete SSH key
+curl -X DELETE https://api.ubicloud.com/project/prj123/ssh-public-key/my-workstation-key \
+  -H "Authorization: Bearer $UBICLOUD_API_TOKEN"
+```
+</CodeGroup>
+
+### Creating VMs with Registered Keys
+
+```bash Create VM using registered key
+curl -X POST https://api.ubicloud.com/project/prj123/location/eu-central-h1/vm/my-vm \
+  -H "Authorization: Bearer $UBICLOUD_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "public_key": "my-workstation-key",
+    "size": "standard-4",
+    "unix_user": "ubi"
+  }'
+```
+
+## Key Naming Rules
+
+SSH key names must follow these rules:
+
+<ParamField path="name" type="string" required>
+  SSH key name
+  
+  Must:
+  - Contain only lowercase letters, numbers, and hyphens
+  - Maximum length of 63 characters
+  - Be unique within the project
+  
+  Valid examples: `my-key`, `work-laptop-2024`, `ci-cd-key-1`
+  
+  Invalid examples: `My-Key` (uppercase), `my_key` (underscore), `a-very-long-key-name-that-exceeds-the-maximum-allowed-length-of-63-chars`
+</ParamField>
+
+## SSH Access to VMs
+
+Once a VM is created with your SSH key:
+
+### Using Ubicloud CLI
+
+<CodeGroup>
+```bash SSH to VM
+ubi vm eu-central-h1/my-vm ssh
+```
+
+```bash SSH with custom options
+ubi vm eu-central-h1/my-vm ssh -o StrictHostKeyChecking=no
+```
+
+```bash Execute remote command
+ubi vm eu-central-h1/my-vm ssh -- ls -la /var/www
+```
+
+```bash SSH with passthrough options
+ubi vm eu-central-h1/my-vm ssh -A -v -- hostname
+```
+</CodeGroup>
+
+### Direct SSH Connection
+
+```bash Get VM IP and SSH directly
+# Get VM IPv6 address
+VM_IP=$(ubi vm eu-central-h1/my-vm show --fields=ip6 | grep ip6 | awk '{print $2}')
+
+# Connect directly
+ssh ubi@$VM_IP
+```
+
+### SSH User Accounts
+
+By default, VMs are created with the `ubi` user:
+
+```bash Default user
+ssh ubi@vm-ipv6-address
+```
+
+Custom user can be specified during VM creation:
+
+```bash Create VM with custom user
+ubi vm eu-central-h1/my-vm create \
+  --unix-user=myuser \
+  "$(cat ~/.ssh/id_ed25519.pub)"
+
+# Then connect as
+ssh myuser@vm-ipv6-address
+```
+
+User name requirements:
+- Valid Unix username format
+- No special characters except hyphen and underscore
+- Cannot be system reserved names
+
+## Multiple Keys per VM
+
+VMs support multiple SSH keys:
+
+1. **Primary key**: Specified during VM creation
+2. **Project keys**: Additional keys registered at project level (with feature flag)
+
+When the `ff_vm_public_ssh_keys` feature flag is enabled, all registered project keys are automatically added to new VMs.
+
+## Security Best Practices
+
+1. **Use ED25519 keys**: Modern, secure, and compact
+   ```bash
+   ssh-keygen -t ed25519 -C "your-email@example.com"
+   ```
+
+2. **Protect private keys**: Never share or commit private keys
+   ```bash
+   chmod 600 ~/.ssh/id_ed25519
+   ```
+
+3. **Use key passphrases**: Add extra layer of security
+   ```bash
+   ssh-keygen -t ed25519 -C "email" -N "passphrase"
+   ```
+
+4. **Rotate keys regularly**: Update keys periodically
+   - Generate new key
+   - Add to project
+   - Update VMs
+   - Remove old key
+
+5. **Use separate keys**: Different keys for different purposes
+   - Development: `dev-key`
+   - Production: `prod-key`
+   - CI/CD: `ci-key`
+
+6. **Register keys centrally**: Use project-level key registration
+   - Easier management
+   - Reusable across VMs
+   - Audit trail
+
+7. **Limit key access**: Only add necessary keys to VMs
+   - Avoid adding all keys to all VMs
+   - Remove unused keys
+
+## File Transfer
+
+Use registered SSH keys for secure file transfers:
+
+### SCP (Secure Copy)
+
+<CodeGroup>
+```bash Copy file to VM
+ubi vm eu-central-h1/my-vm scp local-file.txt remote-path/
+```
+
+```bash Copy file from VM
+ubi vm eu-central-h1/my-vm scp :remote-file.txt local-path/
+```
+
+```bash Copy directory recursively
+ubi vm eu-central-h1/my-vm scp -r local-dir/ remote-path/
+```
+</CodeGroup>
+
+### SFTP (SSH File Transfer Protocol)
+
+```bash Interactive SFTP session
+ubi vm eu-central-h1/my-vm sftp
+```
+
+Common SFTP commands:
+```sftp
+sftp> ls                    # List remote files
+sftp> cd /var/www           # Change remote directory
+sftp> lcd /local/path       # Change local directory
+sftp> put file.txt          # Upload file
+sftp> get file.txt          # Download file
+sftp> mput *.txt            # Upload multiple files
+sftp> mget *.log            # Download multiple files
+sftp> quit                  # Exit
+```
+
+## Key Validation
+
+Ubicloud validates SSH public keys on registration and VM creation:
+
+### Valid Key Examples
+
+```text ED25519 key
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILzJ2sKVj9FzjPzQe8xqxVqxZyuO6QWM7M3nXLqXn0Bz user@host
+```
+
+```text RSA key
+ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDN2X8RuZzVp2DJcKNxvVj9xvR/pKz3FQ4i... user@host
+```
+
+```text Key with comment
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK... john.doe@company.com workstation-2024
+```
+
+### Common Validation Errors
+
+<ParamField path="invalid SSH public key format" type="error">
+  The provided key is not a valid SSH public key
+  
+  **Causes**:
+  - Private key provided instead of public key
+  - Corrupted or truncated key
+  - Wrong file format
+  
+  **Solution**: Ensure you're using the public key (`.pub` file)
+</ParamField>
+
+<ParamField path="must contain at least one valid SSH public key" type="error">
+  The key string is empty or contains no valid keys
+  
+  **Solution**: Provide a non-empty, valid SSH public key
+</ParamField>
+
+<ParamField path="name must only contain lowercase letters, numbers, and hyphens" type="error">
+  Key name violates naming rules
+  
+  **Solution**: Use only lowercase letters, numbers, and hyphens, max 63 chars
+</ParamField>
+
+## Troubleshooting
+
+### Cannot SSH to VM
+
+1. **Verify VM is running**:
+   ```bash
+   ubi vm eu-central-h1/my-vm show --fields=state
+   ```
+
+2. **Check SSH key was added**:
+   ```bash
+   # Key should be listed in VM info
+   ubi vm eu-central-h1/my-vm show --fields=public-key
+   ```
+
+3. **Test SSH connection**:
+   ```bash
+   ssh -v ubi@vm-ip  # Verbose output shows auth attempts
+   ```
+
+4. **Verify correct private key**:
+   ```bash
+   ssh -i ~/.ssh/id_ed25519 ubi@vm-ip
+   ```
+
+5. **Check SSH agent**:
+   ```bash
+   ssh-add -l  # List loaded keys
+   ssh-add ~/.ssh/id_ed25519  # Add key if missing
+   ```
+
+### Permission Denied (publickey)
+
+- **Cause**: SSH server doesn't recognize your key
+- **Solutions**:
+  - Verify you're using the correct private key
+  - Check key was specified when creating VM
+  - Ensure key permissions: `chmod 600 ~/.ssh/id_ed25519`
+  - Try different key: `ssh -i /path/to/key ubi@vm-ip`
+
+### Key Registration Failed
+
+- **Cause**: Invalid key format or name
+- **Solutions**:
+  - Verify key format: should start with `ssh-ed25519`, `ssh-rsa`, etc.
+  - Check key name follows rules (lowercase, hyphens, max 63 chars)
+  - Ensure key is not empty
+  - Try removing extra whitespace or newlines
+
+### Wrong User
+
+- **Cause**: Connecting with wrong username
+- **Solution**: Default is `ubi`, check VM creation options:
+  ```bash
+  ubi vm eu-central-h1/my-vm show --fields=unix-user
+  ```
+
+### IPv6 Connection Issues
+
+- **Cause**: ISP doesn't support IPv6
+- **Solutions**:
+  - Enable IPv4 on VM: `--enable-ip4` or `enable_ip4: "1"`
+  - Use IPv6 tunnel broker (Hurricane Electric)
+  - Use VPN with IPv6 support (Mullvad)
+
+## Advanced Usage
+
+### SSH Config
+
+Simplify SSH access with `~/.ssh/config`:
+
+```text SSH config
+Host ubicloud-vm
+    HostName 2a01:4f8:xxxx:xxxx::1
+    User ubi
+    IdentityFile ~/.ssh/id_ed25519
+    StrictHostKeyChecking no
+    UserKnownHostsFile /dev/null
+```
+
+Then connect with:
+```bash
+ssh ubicloud-vm
+```
+
+### SSH Agent Forwarding
+
+Forward your SSH agent to access other servers from VM:
+
+```bash Enable agent forwarding
+ubi vm eu-central-h1/my-vm ssh -A
+```
+
+Or in `~/.ssh/config`:
+```text
+Host ubicloud-vm
+    ForwardAgent yes
+```
+
+### ProxyJump
+
+Use a VM as jump host:
+
+```bash SSH through jump host
+ssh -J ubi@jump-vm-ip ubi@internal-vm-ip
+```
+
+Or in `~/.ssh/config`:
+```text
+Host internal-vm
+    HostName 10.0.0.5
+    User ubi
+    ProxyJump ubi@jump-vm-ip
+```
+
+### Certificate Authentication
+
+For advanced deployments, SSH certificates can be used:
+
+1. Generate host key
+2. Sign with CA
+3. Add to VM via init script
+4. Configure client to trust CA
+
+This is useful for large deployments with many VMs and users.

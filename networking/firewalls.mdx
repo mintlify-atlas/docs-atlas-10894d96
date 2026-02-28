@@ -1,0 +1,364 @@
+---
+title: Firewalls
+description: Control network traffic with flexible nftables-based firewall rules
+---
+
+Ubicloud firewalls use Linux nftables to provide powerful, flexible firewall rules for your private subnets. Each rule can specify source IP ranges, port ranges, and protocols.
+
+## Overview
+
+Firewalls in Ubicloud are implemented using [nftables](https://netfilter.org/projects/nftables/), the modern Linux packet filtering framework. Firewalls can be attached to one or more private subnets to control inbound traffic.
+
+<Note>
+For more details on Ubicloud's firewall architecture, see the blog post: [Ubicloud Firewalls: How Linux nftables Enables Flexible Rules](https://www.ubicloud.com/blog/ubicloud-firewalls-how-linux-nftables-enables-flexible-rules)
+</Note>
+
+## Creating a Firewall
+
+<CodeGroup>
+```bash Create Firewall
+ubi fw location/firewall-name create
+
+# With description
+ubi fw us-east/web-firewall create --description "Production web server firewall"
+```
+
+```bash List Firewalls
+ubi fw list
+# Columns: location, name, id
+```
+</CodeGroup>
+
+## Firewall Rules
+
+Each firewall consists of multiple rules that define allowed traffic. Rules support:
+
+- **CIDR Ranges**: IPv4 and IPv6 address ranges
+- **Port Ranges**: Single ports or port ranges
+- **Protocols**: TCP and UDP
+- **Private Subnets**: Reference other subnets by name or ID
+
+### Supported Protocols
+
+From model/firewall_rule.rb:115:
+
+```ruby
+protocol = ANY (ARRAY['tcp'::text, 'udp'::text])
+```
+
+Currently supported protocols:
+- `tcp` (default)
+- `udp`
+
+## Adding Firewall Rules
+
+<CodeGroup>
+```bash Single Port
+# Allow SSH from anywhere
+ubi fw location/firewall-name add-rule 0.0.0.0/0 --start-port 22 --end-port 22
+
+# Allow HTTPS from specific IP
+ubi fw location/firewall-name add-rule 203.0.113.0/24 --start-port 443
+```
+
+```bash Port Range
+# Allow port range 8000-8080
+ubi fw location/firewall-name add-rule 0.0.0.0/0 --start-port 8000 --end-port 8080
+```
+
+```bash IPv6 Rule
+# Allow all IPv6 traffic on port 443
+ubi fw location/firewall-name add-rule ::/0 --start-port 443 --end-port 443
+```
+
+```bash Private Subnet
+# Allow traffic from another private subnet
+ubi fw location/firewall-name add-rule ps-subnet-name --start-port 5432
+```
+
+```bash With Description
+ubi fw location/firewall-name add-rule 0.0.0.0/0 \
+  --start-port 22 \
+  --end-port 22 \
+  --description "SSH access for administrators"
+```
+</CodeGroup>
+
+### Common Port Mappings
+
+From model/firewall_rule.rb:42-48:
+
+```ruby
+DISPLAY_PORT_NAMES = {
+  (22...23) => "SSH",
+  (443...444) => "HTTPS",
+  (5432...5433) => "PostgreSQL",
+  (6432...6433) => "pgBouncer",
+  (0...65536) => "All"
+}
+```
+
+## Source Types
+
+Firewall rules support several source types:
+
+### Predefined Sources
+
+From model/firewall_rule.rb:75-78:
+
+```ruby
+DISPLAY_SOURCE_TYPE = {
+  "0.0.0.0/0" => "All IPv4",
+  "::/0" => "All IPv6"
+}
+```
+
+- **All IPv4**: `0.0.0.0/0`
+- **All IPv6**: `::/0`
+- **Custom CIDR**: Any valid IPv4 or IPv6 CIDR
+- **Private Subnet IPv4**: Reference subnet's IPv4 range
+- **Private Subnet IPv6**: Reference subnet's IPv6 range
+
+## Managing Firewall Rules
+
+<CodeGroup>
+```bash Modify Rule
+ubi fw location/firewall-name modify-rule rule-id \
+  --cidr 10.0.0.0/8 \
+  --start-port 80 \
+  --end-port 80
+```
+
+```bash Delete Rule
+ubi fw location/firewall-name delete-rule rule-id
+```
+</CodeGroup>
+
+## Attaching Firewalls to Subnets
+
+Firewalls must be attached to private subnets to take effect.
+
+<CodeGroup>
+```bash Attach to Subnet
+ubi fw location/firewall-name attach-subnet subnet-name
+```
+
+```bash Detach from Subnet
+ubi fw location/firewall-name detach-subnet subnet-name
+```
+
+```bash Create Subnet with Firewall
+ubi ps location/subnet-name create --firewall-id firewall-name
+```
+</CodeGroup>
+
+<Note>
+A single firewall can be attached to multiple private subnets, and a private subnet can have multiple firewalls attached.
+</Note>
+
+## nftables Implementation
+
+Ubicloud uses nftables to implement firewall rules. The system automatically:
+
+1. **Consolidates Rules**: Overlapping port ranges and CIDR blocks are merged for efficiency
+2. **Creates Sets**: Uses nftables sets for fast packet matching
+3. **Applies Updates**: Changes are applied atomically to all VMs in attached subnets
+
+From prog/vnet/metal/update_firewall_rules.rb:52-56:
+
+```ruby
+set allowed_ipv4_port_tuple {
+  type ipv4_addr . inet_service;
+  flags interval;
+  elements = {...}
+}
+```
+
+### Firewall Chain Structure
+
+The generated nftables configuration includes:
+
+- **allowed_ipv4_port_tuple**: IPv4 address and port combinations
+- **allowed_ipv6_port_tuple**: IPv6 address and port combinations
+- **private_ipv4_cidrs**: Private IPv4 addresses for the VM
+- **private_ipv6_cidrs**: Private IPv6 addresses for the VM
+- **globally_blocked_ipv4s**: Blocked malicious IPs (IPv4)
+- **globally_blocked_ipv6s**: Blocked malicious IPs (IPv6)
+
+### Default Rules
+
+Every VM has these default rules applied:
+
+```nftables
+# Block portmapper (port 111)
+meta l4proto { tcp, udp } th dport 111 drop
+
+# Drop globally blocked IPs
+ip saddr @globally_blocked_ipv4s drop
+ip6 saddr @globally_blocked_ipv6s drop
+
+# Allow outbound from private IPs
+ip saddr @private_ipv4_cidrs ct state established,related,new counter accept
+
+# Allow ICMP ping
+ip saddr 0.0.0.0/0 icmp type echo-request counter accept
+ip6 saddr ::/0 icmpv6 type echo-request counter accept
+```
+
+From prog/vnet/metal/update_firewall_rules.rb:105-159.
+
+## Rule Consolidation
+
+To optimize performance, Ubicloud automatically consolidates firewall rules:
+
+1. **Port Segmentation**: Overlapping port ranges are split into segments
+2. **CIDR Merging**: IP ranges are merged using the NetAddr library
+3. **Continuous Ranges**: Adjacent port ranges for the same subnet are combined
+
+Example from prog/vnet/metal/update_firewall_rules.rb:189-221:
+
+If you have:
+```
+10.10.10.8/29 . 80-8080
+10.10.10.0/27 . 5432-10000
+```
+
+Ubicloud creates segments:
+```
+10.10.10.8/29 . 80-5431
+10.10.10.0/27 . 5432-10000
+```
+
+<Warning>
+Rule consolidation happens automatically. If you have thousands of overlapping rules, the system will optimize them to minimize nftables set size and improve performance.
+</Warning>
+
+## Firewall Rule Examples
+
+### Web Application
+
+```bash
+# Create firewall
+ubi fw us-east/web-app create --description "Web application firewall"
+
+# Allow HTTP and HTTPS from anywhere
+ubi fw us-east/web-app add-rule 0.0.0.0/0 --start-port 80 --description "HTTP"
+ubi fw us-east/web-app add-rule 0.0.0.0/0 --start-port 443 --description "HTTPS"
+ubi fw us-east/web-app add-rule ::/0 --start-port 80 --description "HTTP IPv6"
+ubi fw us-east/web-app add-rule ::/0 --start-port 443 --description "HTTPS IPv6"
+
+# Allow SSH from office IP
+ubi fw us-east/web-app add-rule 203.0.113.0/24 --start-port 22 --description "Office SSH"
+
+# Attach to subnet
+ubi fw us-east/web-app attach-subnet web-subnet
+```
+
+### Database Server
+
+```bash
+# Create database firewall
+ubi fw us-east/db-firewall create
+
+# Allow PostgreSQL only from app subnet
+ubi fw us-east/db-firewall add-rule app-subnet --start-port 5432 --description "PostgreSQL from app"
+
+# Allow SSH from bastion
+ubi fw us-east/db-firewall add-rule bastion-subnet --start-port 22 --description "SSH from bastion"
+
+# Attach to database subnet
+ubi fw us-east/db-firewall attach-subnet db-subnet
+```
+
+### Microservices
+
+```bash
+# Internal service communication
+ubi fw us-east/internal create
+
+# Allow internal API traffic
+ubi fw us-east/internal add-rule api-subnet --start-port 8000 --end-port 8999
+ubi fw us-east/internal add-rule api-subnet --start-port 9000 --end-port 9999
+
+# Attach to all service subnets
+ubi fw us-east/internal attach-subnet service-a-subnet
+ubi fw us-east/internal attach-subnet service-b-subnet
+ubi fw us-east/internal attach-subnet service-c-subnet
+```
+
+## Managing Firewalls
+
+<CodeGroup>
+```bash Show Firewall
+ubi fw location/firewall-name show
+```
+
+```bash Update Description
+ubi fw location/firewall-name update-description "New description"
+```
+
+```bash Rename Firewall
+ubi fw location/old-name rename new-name
+```
+
+```bash Delete Firewall
+ubi fw location/firewall-name destroy
+```
+</CodeGroup>
+
+<Warning>
+Deleting a firewall will remove all its rules and detach it from all private subnets. Existing VM connections will be updated automatically.
+</Warning>
+
+## Automatic Firewall Cleanup
+
+Firewalls with default naming (`{ubid}-firewall`) are automatically deleted when:
+- Not attached to any other private subnets
+- The last subnet using it is destroyed
+
+From model/private_subnet.rb:145-150:
+
+```ruby
+firewalls_dataset
+  .where(name: "#{ubid}-firewall")
+  .exclude(id: DB[:firewalls_private_subnets]
+    .select(:firewall_id)
+    .exclude(private_subnet_id: id))
+  .destroy
+```
+
+## Validation and Constraints
+
+### Port Range Validation
+
+- Ports must be between 0 and 65535
+- Port ranges are stored as PostgreSQL `int4range` type
+- Default range: `[0, 65536)` (all ports)
+
+From model/firewall_rule.rb:120:
+
+```ruby
+port_range_min_max | (lower(port_range) >= 0 AND upper(port_range) <= 65536)
+```
+
+### CIDR Validation
+
+- Must be valid IPv4 or IPv6 CIDR notation
+- Can reference private subnet by name or ID
+- Supports `/32` (single IPv4) and `/128` (single IPv6)
+
+## Best Practices
+
+1. **Principle of Least Privilege**: Only allow necessary ports and IPs
+2. **Use Descriptions**: Add meaningful descriptions to all rules
+3. **Group by Function**: Create separate firewalls for web, database, and internal services
+4. **Test Before Production**: Verify rules in a test environment first
+5. **Regular Audits**: Review and remove unused rules periodically
+6. **Leverage Subnets**: Use private subnet references instead of hardcoding IPs
+7. **IPv6 Support**: Remember to add both IPv4 and IPv6 rules for dual-stack
+
+## Related Resources
+
+- [Private Subnets](/networking/private-subnets) - Create isolated networks
+- [Load Balancers](/networking/load-balancers) - Distribute traffic across VMs
+- [IPv4/IPv6 Support](/networking/ipv4-ipv6) - Dual-stack networking

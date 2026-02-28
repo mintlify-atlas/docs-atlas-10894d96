@@ -1,0 +1,550 @@
+---
+title: Development Environment Setup
+description: Set up a local Ubicloud development environment
+---
+
+This guide walks you through setting up a complete development environment for Ubicloud. You'll install all necessary tools and dependencies to run, test, and contribute to Ubicloud.
+
+## Overview
+
+Ubicloud (codename: Clover) is a Ruby program that connects to Postgres. The development setup includes:
+
+- **mise**: Tool version manager for Ruby, Postgres, Node.js, and Go
+- **Ruby 3.2.8**: Programming language for the control plane
+- **PostgreSQL 17.6**: Database for storing control plane state
+- **Node.js & npm**: For building the web console UI
+- **Bundler**: Ruby dependency management
+
+## Prerequisites
+
+### System Requirements
+
+- Linux (Ubuntu/Debian) or macOS
+- Command-line access with bash, zsh, or fish shell
+- Internet connection for downloading dependencies
+- At least 4GB free disk space
+
+## Installing mise
+
+[mise](https://mise.jdx.dev) is a tool version manager that reads the `.tool-versions` file in the repository to install the correct versions of Ruby, Postgres, Node.js, and Go.
+
+### Installation Options
+
+<Tabs>
+  <Tab title="Homebrew (macOS/Linux)">
+    ```bash
+    brew install mise
+    ```
+  </Tab>
+  <Tab title="apt (Debian/Ubuntu)">
+    Follow the [apt repository instructions](https://mise.jdx.dev/getting-started.html) in mise's documentation.
+  </Tab>
+  <Tab title="Standalone Installer">
+    ```bash
+    curl https://mise.run | sh
+    ```
+  </Tab>
+</Tabs>
+
+### Verify Installation
+
+After installing, verify mise is available:
+
+```bash
+$ mise
+The front-end to your dev env
+
+Usage: mise [OPTIONS] [TASK] [COMMAND]
+
+Commands:
+[...]
+```
+
+### Shell Integration
+
+Integrate mise with your shell to automatically load tool versions:
+
+<CodeGroup>
+```bash Bash
+# Add to ~/.bashrc (Linux) or ~/.bash_profile (macOS)
+eval "$(mise activate bash)"
+```
+
+```zsh Zsh  
+# Add to ~/.zshrc
+eval "$(mise activate zsh)"
+```
+
+```fish Fish
+# Add to ~/.config/fish/config.fish
+mise activate fish | source
+```
+</CodeGroup>
+
+Or use this portable script:
+
+```sh
+#!/bin/sh
+
+shell=$(basename "$SHELL")
+case "$shell" in
+  bash) f="$HOME/.bashrc"; [ "$(uname)" = "Darwin" ] && [ -f "$HOME/.bash_profile" ] && [ ! -f "$f" ] && f="$HOME/.bash_profile";;
+  zsh)  f="$HOME/.zshrc";;
+  fish) f="$HOME/.config/fish/config.fish";;
+  *)    echo "Unsupported shell: $shell" >&2; exit 1;;
+esac
+
+line="mise activate $shell | source"
+mkdir -p "$(dirname "$f")"; touch "$f"
+grep -qF "$line" "$f" 2>/dev/null || printf "\n%s\n" "$line" >> "$f"
+```
+
+<Warning>
+  You must restart your shell after adding the activation line for changes to take effect.
+</Warning>
+
+### Verify Shell Integration
+
+After restarting your shell:
+
+```bash
+$ mise doctor
+# Should report no problems
+```
+
+### Optional: Shell Completion
+
+<Tabs>
+  <Tab title="Bash">
+    ```bash
+    mkdir -p ~/.bash_completion.d
+    mise completion bash > ~/.bash_completion.d/mise
+    ```
+  </Tab>
+  <Tab title="Zsh">
+    ```bash
+    compdir="$HOME/.local/share/zsh/site-functions"
+    mkdir -p "$compdir"
+    mise completion zsh > "$compdir/_mise"
+    
+    # Add to ~/.zshrc if not present
+    echo "fpath=($compdir \$fpath)" >> ~/.zshrc
+    echo "autoload -U compinit; compinit" >> ~/.zshrc
+    ```
+  </Tab>
+  <Tab title="Fish">
+    ```bash
+    mkdir -p ~/.config/fish/completions
+    mise completion fish > ~/.config/fish/completions/mise.fish
+    ```
+  </Tab>
+</Tabs>
+
+## Installing System Dependencies
+
+mise compiles Ruby and Postgres from source, which requires build tools and libraries.
+
+### macOS (Homebrew)
+
+```bash
+# Xcode command line tools
+xcode-select --install
+
+# Ruby dependencies
+brew install openssl@3 readline libyaml gmp autoconf
+
+# Postgres dependencies  
+brew install gcc readline zlib curl ossp-uuid icu4c pkg-config
+```
+
+### Ubuntu/Debian
+
+```bash
+# Ruby dependencies
+sudo apt-get install autoconf patch build-essential rustc libssl-dev \
+  libyaml-dev libreadline6-dev zlib1g-dev libgmp-dev libncurses5-dev \
+  libffi-dev libgdbm6 libgdbm-dev libdb-dev uuid-dev
+
+# Postgres dependencies
+sudo apt-get install build-essential libssl-dev libreadline-dev \
+  zlib1g-dev libcurl4-openssl-dev uuid-dev icu-devtools libicu-dev \
+  pkg-config bison flex
+```
+
+## Choosing Postgres Installation Method
+
+You have two options for Postgres:
+
+<Tabs>
+  <Tab title="mise (Recommended)">
+    Using mise to manage Postgres ensures version consistency.
+    
+    **Enable Postgres in mise:**
+    
+    ```bash
+    cd /path/to/ubicloud
+    ln -s mise.local.toml.template mise.local.toml
+    ```
+    
+    **Configure Postgres build options:**
+    
+    ```bash
+    echo "POSTGRES_EXTRA_CONFIGURE_OPTIONS='--with-uuid=e2fs --with-openssl'" > ~/.asdf-postgres-configure-options
+    ```
+  </Tab>
+  <Tab title="System Package Manager">
+    You can use your system's package manager if you prefer:
+    
+    ```bash
+    # Homebrew
+    brew install postgresql@17
+    
+    # Ubuntu/Debian
+    sudo apt-get install postgresql-17
+    
+    # Note: Exact version matching is less critical for Postgres than Ruby
+    ```
+  </Tab>
+</Tabs>
+
+## Installing Tools with mise
+
+Now install Ruby, Postgres (if using mise), Node.js, and Go:
+
+```bash
+cd /path/to/ubicloud
+mise install
+```
+
+This reads `.tool-versions` and installs all required versions. Installation may take 10-30 minutes.
+
+### Verify Installation
+
+```bash
+$ which ruby
+/home/youruser/.local/share/mise/installs/ruby/3.2.8/bin/ruby
+
+$ which postgres
+/home/youruser/.local/share/mise/installs/postgres/17.6/bin/postgres
+
+$ which node
+/home/youruser/.local/share/mise/installs/node/23.6.0/bin/node
+
+$ which go
+/home/youruser/.local/share/mise/installs/go/1.24.0/bin/go
+```
+
+### Check Environment Variables
+
+mise sets useful environment variables:
+
+```bash
+$ mise env
+set -gx GOBIN /home/youruser/.local/share/mise/installs/go/1.24.0/bin
+set -gx GOROOT /home/youruser/.local/share/mise/installs/go/1.24.0
+set -gx LD_LIBRARY_PATH /home/youruser/.local/share/mise/installs/postgres/17.6/lib
+set -gx PGDATA /home/youruser/.local/share/mise/installs/postgres/17.6/data
+set -gx PATH '...'
+```
+
+## Setting Up Postgres
+
+### Start Postgres Server
+
+If using mise-managed Postgres, start the server:
+
+```bash
+# In a dedicated terminal window
+postgres -D $PGDATA
+```
+
+Keep this terminal running.
+
+### Create Database Users
+
+Ubicloud uses two database users:
+
+```bash
+createuser -U postgres clover
+createuser -U postgres clover_password
+```
+
+### Create Databases
+
+Create development and test databases:
+
+```bash
+rake setup_database\[development,false\]
+rake setup_database\[test,false\]
+```
+
+This creates:
+- `clover_development` - For local development
+- `clover_test` - For automated tests (auto-truncated)
+
+## Configuration
+
+### Generate .env.rb
+
+Create a configuration file with generated secrets:
+
+```bash
+rake overwrite_envrb
+```
+
+This generates `.env.rb`:
+
+```ruby
+case ENV["RACK_ENV"] ||= "development"
+when "test"
+  ENV["CLOVER_SESSION_SECRET"] ||= "mbvxopHlcCTWxT6E..."
+  ENV["CLOVER_DATABASE_URL"] ||= "postgres:///clover_test?user=clover"
+  ENV["CLOVER_COLUMN_ENCRYPTION_KEY"] ||= "EWLXd9OzR7Rvs254..."
+else
+  ENV["CLOVER_SESSION_SECRET"] ||= "/UBMRpwQ5NN3NmSM..."
+  ENV["CLOVER_DATABASE_URL"] ||= "postgres:///clover_development?user=clover"
+  ENV["CLOVER_COLUMN_ENCRYPTION_KEY"] ||= "9sljUbAiMmH0uiYE..."
+end
+```
+
+<Warning>
+  Regenerating `.env.rb` creates new encryption keys, making existing encrypted data in `clover_development` indecipherable. Only regenerate when necessary.
+</Warning>
+
+### Environment Variables
+
+From `config.rb:49-52`, these are mandatory:
+
+```ruby
+mandatory :clover_database_url, string, clear: true
+mandatory :clover_column_encryption_key, base64, clear: true  
+mandatory :clover_session_secret, base64, clear: true
+mandatory :rack_env, string
+```
+
+## Installing Ruby Dependencies
+
+### Install Bundler
+
+```bash
+gem install bundler
+```
+
+### Install Gems
+
+```bash
+bundle install
+```
+
+This installs all Ruby dependencies specified in `Gemfile.lock`.
+
+## Installing Node Dependencies
+
+For the web console UI:
+
+```bash
+npm install
+```
+
+## Running Migrations
+
+### Initial Setup
+
+Migrations were already run by `setup_database`. For future migrations:
+
+```bash
+# Migrate development database
+rake dev_up
+
+# Migrate test database  
+rake test_up
+```
+
+## Building the Web Console
+
+The web console uses Tailwind CSS:
+
+<Tabs>
+  <Tab title="Production Build">
+    ```bash
+    npm run prod
+    ```
+    
+    Builds minified CSS to `assets/css/app.css`.
+  </Tab>
+  <Tab title="Development Watch">
+    ```bash
+    npm run watch
+    ```
+    
+    Watches for changes and rebuilds CSS automatically. Run in a separate terminal.
+  </Tab>
+</Tabs>
+
+## Running the Application
+
+### Start the Web Server
+
+```bash
+bundle exec puma
+```
+
+Visit [http://localhost:9292](http://localhost:9292) to access the web console.
+
+### Create an Account
+
+1. Click "Sign Up" and create an account
+2. Check the puma log for the verification link (email not sent in development)
+3. Click the verification link
+4. Log in to see the "Getting Started" page
+
+### Start Background Workers
+
+For background job processing:
+
+```bash
+./bin/respirate
+```
+
+## Running Tests
+
+### Run All Tests
+
+```bash
+rake
+```
+
+Or:
+
+```bash
+bundle exec rspec
+```
+
+### Run Specific Tests
+
+```bash
+# Single file
+bundle exec rspec ./spec/model/strand_spec.rb
+
+# Specific line
+bundle exec rspec ./spec/model/strand_spec.rb:10
+```
+
+### Coverage Report
+
+```bash
+COVERAGE=1 rake
+```
+
+## Code Formatting and Linting
+
+### RuboCop (Ruby)
+
+Auto-correct formatting issues:
+
+```bash
+bundle exec rubocop -a
+```
+
+Apply unsafe corrections:
+
+```bash
+bundle exec rubocop -A
+```
+
+### ERB Formatter (Templates)
+
+Format ERB template files:
+
+```bash
+rake linter:erb_formatter
+```
+
+## Setting Up Metrics (Optional)
+
+For local metrics collection:
+
+```bash
+victoria-metrics -storageDataPath var/victoria-metrics-data
+```
+
+Run in a separate terminal. See [Metrics Monitoring](/guides/metrics-monitoring) for details.
+
+## Development Workflow
+
+### Typical Terminal Setup
+
+You'll typically run these in separate terminals:
+
+1. **Postgres**: `postgres -D $PGDATA`
+2. **Web Server**: `bundle exec puma`
+3. **Background Workers**: `./bin/respirate`
+4. **CSS Watch** (optional): `npm run watch`
+5. **Metrics** (optional): `victoria-metrics -storageDataPath var/victoria-metrics-data`
+6. **Development Shell**: For running tests and commands
+
+### Using the REPL
+
+For interactive Ruby development:
+
+```bash
+./bin/pry
+```
+
+This loads the application and gives you access to models, configuration, and utilities.
+
+### Editor Integration
+
+RSpec has excellent editor integration:
+
+- **Emacs**: `rspec-mode` package provides `rspec-verify`, `rspec-verify-single`, `rspec-rerun`
+- **VS Code**: Ruby and RSpec extensions
+- **Vim**: vim-rspec plugin
+
+## Troubleshooting
+
+### mise Postgres Not Starting
+
+Ensure `PGDATA` is set:
+
+```bash
+mise env | grep PGDATA
+```
+
+If not set, ensure mise shell integration is active.
+
+### Database Connection Errors
+
+Verify Postgres is running and accessible:
+
+```bash
+psql -U clover -d clover_development -c "SELECT 1;"
+```
+
+### Ruby Version Mismatch
+
+Ensure you're in the project directory where mise can read `.tool-versions`:
+
+```bash
+cd /path/to/ubicloud
+ruby --version
+# Should show Ruby 3.2.8
+```
+
+### Missing System Dependencies
+
+If gem installation fails, ensure all system dependencies are installed (see [Installing System Dependencies](#installing-system-dependencies)).
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Docker Deployment" icon="docker" href="/guides/docker-deployment">
+    Deploy with Docker Compose
+  </Card>
+  <Card title="Cloudify Servers" icon="server" href="/self-hosting/cloudify-servers">
+    Cloudify bare metal servers
+  </Card>
+  <Card title="Metrics Monitoring" icon="chart-line" href="/guides/metrics-monitoring">
+    Set up VictoriaMetrics
+  </Card>
+</CardGroup>

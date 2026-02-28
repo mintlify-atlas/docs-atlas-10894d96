@@ -1,0 +1,200 @@
+---
+title: 'Installation'
+description: 'Install the Ubicloud CLI on your system'
+icon: 'download'
+---
+
+## Overview
+
+The `ubi` CLI is a Go-based command-line tool that provides a lightweight wrapper for interacting with the Ubicloud API. The binary is small, portable, and has minimal dependencies.
+
+## Prerequisites
+
+The CLI requires:
+
+- A Ubicloud account
+- A personal access token (see [Authentication](/cli/authentication))
+- For SSH/SCP operations: `ssh`, `scp`, or `sftp` installed
+- For PostgreSQL operations: `psql`, `pg_dump`, or `pg_dumpall` installed
+
+## Download Binary
+
+<Tabs>
+  <Tab title="macOS">
+    Download the macOS binary:
+
+    ```bash
+    # Intel
+    curl -LO https://github.com/ubicloud/ubicloud-cli/releases/latest/download/ubi-darwin-amd64
+    chmod +x ubi-darwin-amd64
+    sudo mv ubi-darwin-amd64 /usr/local/bin/ubi
+
+    # Apple Silicon
+    curl -LO https://github.com/ubicloud/ubicloud-cli/releases/latest/download/ubi-darwin-arm64
+    chmod +x ubi-darwin-arm64
+    sudo mv ubi-darwin-arm64 /usr/local/bin/ubi
+    ```
+
+    <Note>
+    On macOS, you may need to allow the binary in System Preferences → Security & Privacy.
+    </Note>
+  </Tab>
+
+  <Tab title="Linux">
+    Download the Linux binary:
+
+    ```bash
+    # x86_64
+    curl -LO https://github.com/ubicloud/ubicloud-cli/releases/latest/download/ubi-linux-amd64
+    chmod +x ubi-linux-amd64
+    sudo mv ubi-linux-amd64 /usr/local/bin/ubi
+
+    # ARM64
+    curl -LO https://github.com/ubicloud/ubicloud-cli/releases/latest/download/ubi-linux-arm64
+    chmod +x ubi-linux-arm64
+    sudo mv ubi-linux-arm64 /usr/local/bin/ubi
+    ```
+  </Tab>
+
+  <Tab title="Windows">
+    Download the Windows binary:
+
+    ```powershell
+    # Download ubi.exe
+    curl -LO https://github.com/ubicloud/ubicloud-cli/releases/latest/download/ubi-windows-amd64.exe
+
+    # Move to a directory in your PATH
+    move ubi-windows-amd64.exe C:\Windows\System32\ubi.exe
+    ```
+
+    <Note>
+    For SSH operations on Windows, you'll need [OpenSSH](https://docs.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse) or [WSL](https://docs.microsoft.com/en-us/windows/wsl/install).
+    </Note>
+  </Tab>
+</Tabs>
+
+## Build from Source
+
+To build the CLI from source:
+
+### Prerequisites
+
+- Go 1.21 or later
+- Make (optional)
+
+### Clone and Build
+
+```bash
+git clone https://github.com/ubicloud/cli.git
+cd cli
+```
+
+<Tabs>
+  <Tab title="Using Make">
+    ```bash
+    make
+    sudo mv ubi /usr/local/bin/
+    ```
+  </Tab>
+
+  <Tab title="Using Go">
+    ```bash
+    go build -ldflags "-s -w -X main.version=$(cat version.txt)" \
+      -tags osusergo,netgo -o ubi
+    sudo mv ubi /usr/local/bin/
+    ```
+
+    Build flags explained:
+    - `-ldflags "-s -w"` - Strip debug information for smaller binary
+    - `-X main.version=...` - Embed version string
+    - `-tags osusergo,netgo` - Use pure Go implementations (no C dependencies)
+  </Tab>
+</Tabs>
+
+## Verify Installation
+
+Verify the CLI is installed correctly:
+
+```bash
+ubi version
+```
+
+This should display the CLI version.
+
+## Shell Completion (Optional)
+
+<Warning>
+Shell completion is not currently built into the CLI but may be added in future versions.
+</Warning>
+
+## Update the CLI
+
+To update to the latest version:
+
+1. Download the latest binary using the same method as installation
+2. Replace the existing binary
+3. Verify the new version:
+
+```bash
+ubi version
+```
+
+## Uninstall
+
+To remove the CLI:
+
+```bash
+sudo rm /usr/local/bin/ubi
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Authentication" icon="lock" href="/cli/authentication">
+    Configure your access token
+  </Card>
+  <Card title="CLI Overview" icon="terminal" href="/cli/overview">
+    Learn about CLI features
+  </Card>
+  <Card title="Virtual Machines" icon="server" href="/cli/vm">
+    Create your first VM
+  </Card>
+</CardGroup>
+
+## Troubleshooting
+
+### Binary Not Found
+
+If you get a "command not found" error:
+
+1. Ensure `/usr/local/bin` is in your `PATH`:
+   ```bash
+   echo $PATH
+   ```
+
+2. Add it to your shell profile if needed:
+   ```bash
+   # For bash
+   echo 'export PATH="/usr/local/bin:$PATH"' >> ~/.bashrc
+   source ~/.bashrc
+
+   # For zsh
+   echo 'export PATH="/usr/local/bin:$PATH"' >> ~/.zshrc
+   source ~/.zshrc
+   ```
+
+### Permission Denied
+
+If you get a permission error:
+
+```bash
+chmod +x /usr/local/bin/ubi
+```
+
+### macOS Security Warning
+
+On macOS, if you see "ubi cannot be opened because it is from an unidentified developer":
+
+1. Go to System Preferences → Security & Privacy
+2. Click "Allow Anyway" next to the ubi message
+3. Run `ubi` again and click "Open"

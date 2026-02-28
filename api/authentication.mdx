@@ -1,0 +1,89 @@
+---
+title: Authentication
+description: How to authenticate requests to the Ubicloud API
+---
+
+All Ubicloud API requests require authentication using Bearer token authentication.
+
+## Bearer Token Authentication
+
+The API uses HTTP Bearer token authentication. Include your API token in the `Authorization` header of every request:
+
+```bash
+Authorization: Bearer YOUR_API_TOKEN
+```
+
+## Making Authenticated Requests
+
+<CodeGroup>
+
+```bash curl
+curl https://api.ubicloud.com/project \
+  -H "Authorization: Bearer YOUR_API_TOKEN"
+```
+
+```python Python
+import requests
+
+headers = {
+    "Authorization": "Bearer YOUR_API_TOKEN"
+}
+
+response = requests.get(
+    "https://api.ubicloud.com/project",
+    headers=headers
+)
+```
+
+```javascript JavaScript
+fetch('https://api.ubicloud.com/project', {
+  headers: {
+    'Authorization': 'Bearer YOUR_API_TOKEN'
+  }
+})
+.then(response => response.json())
+.then(data => console.log(data));
+```
+
+</CodeGroup>
+
+## Obtaining API Tokens
+
+API tokens can be generated from the Ubicloud Console:
+
+1. Log in to the [Ubicloud Console](https://console.ubicloud.com)
+2. Navigate to your account settings
+3. Generate a new API token
+4. Store your token securely - it will only be shown once
+
+## Security Best Practices
+
+<Warning>
+  Never share your API tokens or commit them to version control. Treat them like passwords.
+</Warning>
+
+- Store tokens in environment variables or secure secret management systems
+- Rotate tokens periodically
+- Use separate tokens for different environments (development, staging, production)
+- Revoke tokens immediately if compromised
+
+## Authentication Errors
+
+If authentication fails, you'll receive a `401 Unauthorized` response:
+
+```json
+{
+  "error": {
+    "code": 401,
+    "message": "There was an error logging in",
+    "type": "InvalidCredentials",
+    "details": null
+  }
+}
+```
+
+Common authentication issues:
+
+- Missing `Authorization` header
+- Invalid or expired token
+- Incorrect token format (must be prefixed with "Bearer ")

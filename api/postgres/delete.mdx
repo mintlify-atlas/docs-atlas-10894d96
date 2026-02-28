@@ -1,0 +1,46 @@
+---
+title: "Delete PostgreSQL Database"
+api: "DELETE /project/{project_id}/location/{location}/postgres/{postgres_database_reference}"
+description: "Delete a PostgreSQL database"
+---
+
+## Path Parameters
+
+<ParamField path="project_id" type="string" required>
+  ID of the project
+  
+  **Pattern:** `^pj[0-9a-hj-km-np-tv-z]{24}$`
+  
+  **Example:** `pjkkmx0f2vke4h36nk9cm8v8q0`
+</ParamField>
+
+<ParamField path="location" type="string" required>
+  The Ubicloud location/region
+  
+  **Example:** `eu-central-h1`
+</ParamField>
+
+<ParamField path="postgres_database_reference" type="string" required>
+  Postgres database ID or name
+  
+  **Example (ID):** `pgn30gjk1d1e2jj34v9x0dq4rp`
+  
+  **Example (name):** `postgres-database-name`
+</ParamField>
+
+## Response
+
+Returns a `204 No Content` status code on successful deletion.
+
+<RequestExample>
+```bash cURL
+curl -X DELETE "https://api.ubicloud.com/project/{project_id}/location/eu-central-h1/postgres/my-postgres-db" \
+  -H "Authorization: Bearer $API_KEY"
+```
+</RequestExample>
+
+<ResponseExample>
+```text 204
+No Content
+```
+</ResponseExample>

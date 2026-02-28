@@ -1,0 +1,260 @@
+---
+title: Supported Providers
+description: Bare metal providers compatible with Ubicloud
+---
+
+Ubicloud can cloudify bare metal servers from various providers. This page documents the supported providers and their requirements.
+
+## Supported Providers
+
+Ubicloud currently supports the following bare metal providers:
+
+<CardGroup cols={3}>
+  <Card title="Hetzner" icon="server">
+    Fully supported with automated cloudification
+  </Card>
+  <Card title="Leaseweb" icon="server">
+    Supported for cloudification
+  </Card>
+  <Card title="AWS Bare Metal" icon="aws">
+    Supported for cloudification
+  </Card>
+</CardGroup>
+
+## Hetzner
+
+### Overview
+
+Hetzner is a fully supported provider with automated cloudification through Ubicloud's control plane.
+
+### Requirements
+
+- Ubuntu 24.04 LTS base installation
+- At least one additional subnet /29
+- Hetzner Robot API credentials
+- SSH key pair for server access
+
+### Locations
+
+Hetzner provides servers in multiple locations:
+
+- **FSN1** - Falkenstein, Germany
+- **HEL1** - Helsinki, Finland
+- Additional locations available through Hetzner's server browser
+
+### Getting Started
+
+<Steps>
+  <Step title="Lease a Server">
+    Visit [Hetzner Server Browser](https://www.hetzner.com/sb) to lease a dedicated server.
+  </Step>
+
+  <Step title="Order Additional Subnet">
+    In Hetzner Robot, order at least one "additional subnet /29" for your server.
+  </Step>
+
+  <Step title="Install Ubuntu 24.04">
+    Use the Hetzner Robot rescue system to install Ubuntu 24.04 LTS base.
+  </Step>
+
+  <Step title="Create API User">
+    Create a webservice user following [Hetzner's API documentation](https://robot.hetzner.com/doc/webservice/en.html#preface).
+  </Step>
+
+  <Step title="Configure Ubicloud">
+    Set environment variables:
+    
+    ```bash
+    HETZNER_USER=your-account-id
+    HETZNER_PASSWORD=your-api-password
+    HETZNER_SSH_PUBLIC_KEY=your-public-key
+    HETZNER_SSH_PRIVATE_KEY=your-private-key
+    ```
+  </Step>
+
+  <Step title="Cloudify">
+    Run the cloudification process as described in [Cloudifying Servers](/self-hosting/cloudify-servers).
+  </Step>
+</Steps>
+
+### Configuration
+
+From `config.rb:66-104`, these environment variables configure Hetzner integration:
+
+```ruby
+# Hetzner API credentials (required)
+optional :hetzner_user, string, clear: true
+optional :hetzner_password, string, clear: true
+
+# SSH keys for server access (required)
+optional :hetzner_ssh_private_key, string, clear: true
+optional :hetzner_ssh_private_key_passphrase, string, clear: true
+override :hetzner_ssh_public_key, nil, string
+
+# Operator SSH keys for server management
+optional :operator_ssh_public_keys, string
+
+# Hetzner API endpoint
+override :hetzner_connection_string, "https://robot-ws.your-server.de", string
+```
+
+## Leaseweb
+
+### Overview
+
+Leaseweb bare metal servers can be cloudified with Ubicloud.
+
+### Requirements
+
+- Ubuntu 24.04 LTS installation
+- Leaseweb API credentials
+- SSH key pair for server access
+- Network configuration compatible with Ubicloud
+
+### Cloudification
+
+The cloudification process for Leaseweb is similar to Hetzner, but requires manual configuration of:
+
+- Provider name: `leaseweb`
+- Location ID corresponding to your Leaseweb datacenter
+- Server identifier from Leaseweb
+
+<Warning>
+  Leaseweb integration may require additional manual networking configuration compared to Hetzner.
+</Warning>
+
+## AWS Bare Metal
+
+### Overview
+
+AWS bare metal instances can be cloudified to create a hybrid cloud setup.
+
+### Requirements
+
+- AWS bare metal instance (e.g., `i3.metal`, `m5.metal`)
+- Ubuntu 24.04 LTS AMI
+- AWS credentials with appropriate permissions
+- Security groups allowing SSH access
+
+### Use Cases
+
+- **Hybrid Cloud**: Combine AWS bare metal with Ubicloud's control plane
+- **Cost Optimization**: Use Ubicloud's orchestration on AWS bare metal
+- **Multi-Cloud**: Span infrastructure across AWS and other providers
+
+### Cloudification
+
+For AWS bare metal:
+
+1. Launch a bare metal instance with Ubuntu 24.04
+2. Configure security groups for SSH access
+3. Set provider name to `aws` during cloudification
+4. Provide the instance's public IP and AWS instance ID
+
+<Warning>
+  AWS bare metal instances have different networking characteristics than traditional bare metal providers. Ensure your VPC and subnet configuration allows Ubicloud's networking requirements.
+</Warning>
+
+## General Provider Requirements
+
+### Operating System
+
+All providers require:
+
+- **Ubuntu 24.04 LTS** (recommended and fully tested)
+- Ubuntu 22.04 LTS (supported for legacy setups)
+
+<Warning>
+  The control plane must be able to install Ubuntu 24.04 on the bare metal server. Use your provider's rescue system or custom installation process to ensure the correct OS is installed.
+</Warning>
+
+### Network Requirements
+
+- SSH access from control plane to bare metal server
+- Public IP address for initial connection
+- Additional subnet or IP range for VM networking
+- IPv6 support (recommended but not required)
+
+### Hardware Requirements
+
+Minimum specifications:
+
+- **CPU**: Multi-core processor with virtualization support (Intel VT-x or AMD-V)
+- **RAM**: 16GB minimum (32GB+ recommended)
+- **Storage**: 500GB+ for hosting VMs
+- **Network**: Gigabit ethernet or better
+
+## Configuration Reference
+
+### Provider Names
+
+When cloudifying servers, use these provider names:
+
+| Provider | Provider Name | Example Location ID |
+|----------|--------------|--------------------|
+| Hetzner | `hetzner` | `Location::HETZNER_FSN1_ID` |
+| Leaseweb | `leaseweb` | Custom location ID |
+| AWS Bare Metal | `aws` | AWS region-based ID |
+
+### Common Configuration
+
+From `config.rb:85-109`, these settings apply to all providers:
+
+```ruby
+# Base URLs for control plane
+override :base_url, "http://localhost:9292", string
+override :admin_url, "http://admin.localhost:9292", string
+
+# Control plane networking
+override :control_plane_outbound_cidrs, "0.0.0.0/0,::/0", array(string)
+
+# Server allocation
+override :allow_unspread_servers, !production?, bool
+
+# Managed vs self-hosted
+override :managed_service, false, bool
+```
+
+## Adding New Providers
+
+To add support for a new bare metal provider:
+
+<Steps>
+  <Step title="Verify Requirements">
+    Ensure the provider offers:
+    - Root SSH access to bare metal servers
+    - Ubuntu 24.04 LTS installation capability
+    - Additional IP addresses or subnets for VMs
+    - API for server management (optional but recommended)
+  </Step>
+
+  <Step title="Test Manual Cloudification">
+    Manually cloudify a server using the development setup to identify requirements.
+  </Step>
+
+  <Step title="Implement Provider Integration">
+    Add provider-specific code to handle:
+    - Server provisioning
+    - Network configuration
+    - API integration (if available)
+  </Step>
+
+  <Step title="Document Configuration">
+    Document required environment variables and setup steps.
+  </Step>
+
+  <Step title="Contribute Back">
+    Consider contributing the provider integration to the [Ubicloud repository](https://github.com/ubicloud/ubicloud).
+  </Step>
+</Steps>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Cloudify Servers" icon="server" href="/self-hosting/cloudify-servers">
+    Learn how to cloudify your bare metal servers
+  </Card>
+  <Card title="Development Setup" icon="code" href="/guides/development-setup">
+    Set up a development environment
+  </Card>
+</CardGroup>

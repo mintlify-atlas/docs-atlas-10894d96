@@ -1,0 +1,143 @@
+---
+title: Errors
+description: Understanding error responses and HTTP status codes in the Ubicloud API
+---
+
+The Ubicloud API uses conventional HTTP status codes to indicate the success or failure of requests.
+
+## Error Response Format
+
+All error responses follow this JSON structure:
+
+```json
+{
+  "error": {
+    "code": 401,
+    "message": "There was an error logging in",
+    "type": "InvalidCredentials",
+    "details": null
+  }
+}
+```
+
+### Error Object Fields
+
+<ResponseField name="error" type="object" required>
+  The error container object
+  
+  <ResponseField name="code" type="integer" required>
+    HTTP status code (e.g., 400, 401, 404, 500)
+  </ResponseField>
+  
+  <ResponseField name="message" type="string" required>
+    Human-readable error message describing what went wrong
+  </ResponseField>
+  
+  <ResponseField name="type" type="string" required>
+    Machine-readable error type identifier (e.g., "InvalidCredentials", "NotFound")
+  </ResponseField>
+  
+  <ResponseField name="details" type="object" nullable>
+    Additional context about the error, if available
+  </ResponseField>
+</ResponseField>
+
+## HTTP Status Codes
+
+The API uses the following HTTP status codes:
+
+### 2xx Success
+
+<ResponseField name="200 OK" type="success">
+  Request succeeded. Response body contains the requested resource or operation result.
+</ResponseField>
+
+<ResponseField name="204 No Content" type="success">
+  Request succeeded (typically for DELETE operations). No response body.
+</ResponseField>
+
+### 4xx Client Errors
+
+<ResponseField name="400 Bad Request" type="error">
+  The request was malformed or contains invalid parameters.
+</ResponseField>
+
+<ResponseField name="401 Unauthorized" type="error">
+  Authentication failed or token is missing/invalid.
+</ResponseField>
+
+<ResponseField name="403 Forbidden" type="error">
+  Authenticated but not authorized to access this resource.
+</ResponseField>
+
+<ResponseField name="404 Not Found" type="error">
+  The requested resource does not exist.
+</ResponseField>
+
+### 5xx Server Errors
+
+<ResponseField name="500 Internal Server Error" type="error">
+  An unexpected error occurred on the server.
+</ResponseField>
+
+<ResponseField name="503 Service Unavailable" type="error">
+  The service is temporarily unavailable. Try again later.
+</ResponseField>
+
+## Common Error Types
+
+### InvalidCredentials
+
+Authentication failed due to invalid or expired credentials.
+
+```json
+{
+  "error": {
+    "code": 401,
+    "message": "There was an error logging in",
+    "type": "InvalidCredentials",
+    "details": null
+  }
+}
+```
+
+### NotFound
+
+The requested resource does not exist.
+
+```json
+{
+  "error": {
+    "code": 404,
+    "message": "Resource not found",
+    "type": "NotFound",
+    "details": null
+  }
+}
+```
+
+### ValidationError
+
+Request parameters failed validation.
+
+```json
+{
+  "error": {
+    "code": 400,
+    "message": "Validation failed",
+    "type": "ValidationError",
+    "details": {
+      "field": "name",
+      "reason": "Name must be between 1 and 63 characters"
+    }
+  }
+}
+```
+
+## Error Handling Best Practices
+
+1. **Always check status codes** - Don't assume requests succeeded
+2. **Parse error responses** - Extract meaningful information from error objects
+3. **Implement retry logic** - For 5xx errors and rate limits
+4. **Log error details** - Include error type and message in logs
+5. **Handle errors gracefully** - Provide user-friendly error messages

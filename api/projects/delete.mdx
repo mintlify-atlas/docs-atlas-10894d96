@@ -1,0 +1,51 @@
+---
+title: Delete Project
+api: DELETE /project/{project_id}
+description: Delete a specific project
+---
+
+Deletes the specified project. This is a destructive operation and cannot be undone.
+
+<Warning>
+  Deleting a project will also delete all resources associated with it, including VMs, databases, and Kubernetes clusters.
+</Warning>
+
+## Path Parameters
+
+<ParamField path="project_id" type="string" required>
+  ID of the project to delete (format: `pj` followed by 24 characters)
+  
+  Example: `pjkkmx0f2vke4h36nk9cm8v8q0`
+</ParamField>
+
+## Response
+
+On successful deletion, returns `204 No Content` with an empty response body.
+
+<RequestExample>
+
+```bash curl
+curl -X DELETE https://api.ubicloud.com/project/pjkkmx0f2vke4h36nk9cm8v8q0 \
+  -H "Authorization: Bearer YOUR_API_TOKEN"
+```
+
+</RequestExample>
+
+<ResponseExample>
+
+```text 204 No Content
+(empty response body)
+```
+
+```json 404 Not Found
+{
+  "error": {
+    "code": 404,
+    "message": "Resource not found",
+    "type": "NotFound",
+    "details": null
+  }
+}
+```
+
+</ResponseExample>

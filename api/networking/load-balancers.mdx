@@ -1,0 +1,281 @@
+---
+title: "Load Balancer Endpoints"
+description: "Manage load balancers"
+---
+
+## List Load Balancers
+
+<CodeGroup>
+```bash cURL
+curl -X GET "https://api.ubicloud.com/project/{project_id}/location/{location}/load-balancer" \
+  -H "Authorization: Bearer $API_KEY"
+```
+</CodeGroup>
+
+### Path Parameters
+
+<ParamField path="project_id" type="string" required>
+  ID of the project
+</ParamField>
+
+<ParamField path="location" type="string" required>
+  The Ubicloud location/region
+</ParamField>
+
+### Query Parameters
+
+<ParamField query="start_after" type="string">
+  Pagination - Start after
+</ParamField>
+
+<ParamField query="page_size" type="integer" default="10">
+  Pagination - Page size
+</ParamField>
+
+<ParamField query="order_column" type="string" default="id">
+  Pagination - Order column
+</ParamField>
+
+### Response
+
+<ResponseField name="count" type="integer" required>
+  Total number of load balancers
+</ResponseField>
+
+<ResponseField name="items" type="array" required>
+  Array of load balancer objects
+</ResponseField>
+
+## Get Load Balancer Details
+
+<CodeGroup>
+```bash cURL
+curl -X GET "https://api.ubicloud.com/project/{project_id}/location/{location}/load-balancer/{load_balancer_reference}" \
+  -H "Authorization: Bearer $API_KEY"
+```
+</CodeGroup>
+
+### Response
+
+<ResponseField name="id" type="string" required>
+  ID of the Load Balancer
+  
+  **Pattern:** `^1b[0-9a-hj-km-np-tv-z]{24}$`
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  Name of the Load Balancer
+</ResponseField>
+
+<ResponseField name="location" type="string" required>
+  Location of the Load Balancer
+</ResponseField>
+
+<ResponseField name="hostname" type="string" required>
+  Hostname of the Load Balancer
+</ResponseField>
+
+<ResponseField name="algorithm" type="string" required>
+  Algorithm of the Load Balancer
+</ResponseField>
+
+<ResponseField name="stack" type="string">
+  Networking stack of the Load Balancer (ipv4, ipv6, or dual)
+</ResponseField>
+
+<ResponseField name="src_port" type="integer" required>
+  Source port for the Load Balancer
+</ResponseField>
+
+<ResponseField name="dst_port" type="integer" required>
+  Destination port for the Load Balancer
+</ResponseField>
+
+<ResponseField name="health_check_endpoint" type="string" required>
+  Health check endpoint URL
+</ResponseField>
+
+<ResponseField name="health_check_protocol" type="string" required>
+  Health check endpoint protocol
+</ResponseField>
+
+<ResponseField name="cert_enabled" type="boolean">
+  Whether SSL certificate is enabled
+</ResponseField>
+
+<ResponseField name="subnet" type="string" required>
+  Subnet of the Load Balancer
+</ResponseField>
+
+<ResponseField name="vms" type="array" required>
+  Array of VM objects attached to the load balancer
+</ResponseField>
+
+## Create Load Balancer
+
+<CodeGroup>
+```bash cURL
+curl -X POST "https://api.ubicloud.com/project/{project_id}/location/{location}/load-balancer/{load_balancer_reference}" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "algorithm": "round_robin",
+    "stack": "ipv4",
+    "src_port": 443,
+    "dst_port": 8080,
+    "health_check_endpoint": "/health",
+    "health_check_protocol": "http",
+    "private_subnet_id": "pskkmx0f2vke4h36nk9cm8v8q0",
+    "cert_enabled": true
+  }'
+```
+</CodeGroup>
+
+### Body Parameters
+
+<ParamField body="algorithm" type="string" required>
+  Algorithm of the Load Balancer
+</ParamField>
+
+<ParamField body="stack" type="string">
+  Networking stack of the Load Balancer (ipv4, ipv6, or dual)
+</ParamField>
+
+<ParamField body="src_port" type="integer" required>
+  Source port for the Load Balancer
+</ParamField>
+
+<ParamField body="dst_port" type="integer" required>
+  Destination port for the Load Balancer
+</ParamField>
+
+<ParamField body="health_check_endpoint" type="string">
+  Health check endpoint URL
+</ParamField>
+
+<ParamField body="health_check_protocol" type="string" required>
+  Health check endpoint protocol
+</ParamField>
+
+<ParamField body="private_subnet_id" type="string" required>
+  ID of Private Subnet
+</ParamField>
+
+<ParamField body="cert_enabled" type="boolean">
+  Whether SSL certificates are enabled for the Load Balancer
+</ParamField>
+
+## Update Load Balancer
+
+<CodeGroup>
+```bash cURL
+curl -X PATCH "https://api.ubicloud.com/project/{project_id}/location/{location}/load-balancer/{load_balancer_reference}" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "algorithm": "least_connections",
+    "dst_port": 9090,
+    "health_check_endpoint": "/healthz",
+    "src_port": 443,
+    "vms": ["vmhfy8gff8c67hasb0eez2k1pd"]
+  }'
+```
+</CodeGroup>
+
+### Body Parameters
+
+<ParamField body="algorithm" type="string" required>
+  Algorithm of the Load Balancer
+</ParamField>
+
+<ParamField body="stack" type="string">
+  Networking stack of the Load Balancer (ipv4, ipv6, or dual)
+</ParamField>
+
+<ParamField body="dst_port" type="integer" required>
+  Destination port for the Load Balancer
+</ParamField>
+
+<ParamField body="health_check_endpoint" type="string" required>
+  Health check endpoint URL
+</ParamField>
+
+<ParamField body="src_port" type="integer" required>
+  Source port for the Load Balancer
+</ParamField>
+
+<ParamField body="vms" type="array" required>
+  List of VM IDs for the Load Balancer
+</ParamField>
+
+<ParamField body="cert_enabled" type="boolean">
+  Whether SSL certificates are enabled for the Load Balancer
+</ParamField>
+
+## Delete Load Balancer
+
+<CodeGroup>
+```bash cURL
+curl -X DELETE "https://api.ubicloud.com/project/{project_id}/location/{location}/load-balancer/{load_balancer_reference}" \
+  -H "Authorization: Bearer $API_KEY"
+```
+</CodeGroup>
+
+Returns a `204 No Content` status code on successful deletion.
+
+## Attach VM to Load Balancer
+
+<CodeGroup>
+```bash cURL
+curl -X POST "https://api.ubicloud.com/project/{project_id}/location/{location}/load-balancer/{load_balancer_reference}/attach-vm" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "vm_id": "vmhfy8gff8c67hasb0eez2k1pd"
+  }'
+```
+</CodeGroup>
+
+### Body Parameters
+
+<ParamField body="vm_id" type="string" required>
+  ID of VM to attach to Load Balancer
+</ParamField>
+
+## Detach VM from Load Balancer
+
+<CodeGroup>
+```bash cURL
+curl -X POST "https://api.ubicloud.com/project/{project_id}/location/{location}/load-balancer/{load_balancer_reference}/detach-vm" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "vm_id": "vmhfy8gff8c67hasb0eez2k1pd"
+  }'
+```
+</CodeGroup>
+
+### Body Parameters
+
+<ParamField body="vm_id" type="string" required>
+  ID of VM to detach from Load Balancer
+</ParamField>
+
+## Toggle SSL Certificate
+
+<CodeGroup>
+```bash cURL
+curl -X POST "https://api.ubicloud.com/project/{project_id}/location/{location}/load-balancer/{load_balancer_reference}/toggle-ssl-certificate" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "cert_enabled": true
+  }'
+```
+</CodeGroup>
+
+### Body Parameters
+
+<ParamField body="cert_enabled" type="boolean" required>
+  Whether SSL certificates are enabled for the Load Balancer
+</ParamField>

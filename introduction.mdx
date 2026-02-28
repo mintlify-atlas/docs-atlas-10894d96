@@ -1,0 +1,131 @@
+---
+title: "Welcome to Ubicloud"
+description: "Open source cloud that can run anywhere - an open alternative to AWS, Azure, and Google Cloud"
+---
+
+<img
+  className="block dark:hidden"
+  src="/images/hero-light.svg"
+  alt="Ubicloud Hero Light"
+/>
+<img
+  className="hidden dark:block"
+  src="/images/hero-dark.svg"
+  alt="Ubicloud Hero Dark"
+/>
+
+## What is Ubicloud?
+
+Ubicloud is an open source cloud that can run anywhere. Think of it as an open alternative to cloud providers, like what Linux is to proprietary operating systems.
+
+Ubicloud provides IaaS cloud features on bare metal providers, such as Hetzner, Leaseweb, and AWS Bare Metal. You can set it up yourself on these providers or you can use our [managed service](https://console.ubicloud.com).
+
+## Why use Ubicloud?
+
+Public cloud providers like AWS, Azure, and Google Cloud have made life easier for start-ups and enterprises. But they are closed source, have you rent computers at a huge premium, and lock you in. Ubicloud offers an open source alternative, reduces your costs, and returns control of your infrastructure back to you—all without sacrificing the cloud's convenience.
+
+<CardGroup cols={2}>
+  <Card title="~3x Cheaper" icon="dollar-sign">
+    Our managed cloud is approximately 3x cheaper than AWS for equivalent workloads.
+  </Card>
+  <Card title="Open Source" icon="code-branch">
+    Fully open source under AGPL license. No vendor lock-in.
+  </Card>
+  <Card title="Run Anywhere" icon="server">
+    Deploy on Hetzner, Leaseweb, AWS Bare Metal, or your own hardware.
+  </Card>
+  <Card title="Cloud Native" icon="cloud">
+    Full IaaS features: VMs, networking, storage, databases, and more.
+  </Card>
+</CardGroup>
+
+## Get started in minutes
+
+<CardGroup cols={2}>
+  <Card
+    title="Quickstart Guide"
+    icon="rocket"
+    href="/quickstart"
+  >
+    Create your first VM in minutes using our managed console or CLI.
+  </Card>
+  <Card
+    title="Self-Host with Docker"
+    icon="docker"
+    href="/installation"
+  >
+    Run Ubicloud's control plane on your own infrastructure.
+  </Card>
+</CardGroup>
+
+## Key features
+
+### Elastic Compute
+
+Our control plane communicates with Linux bare metal servers using SSH. We use [Cloud Hypervisor](https://github.com/cloud-hypervisor/cloud-hypervisor) as our virtual machine monitor (VMM), with each instance contained within Linux namespaces for isolation and security.
+
+### Networking
+
+We use [IPsec](https://en.wikipedia.org/wiki/IPsec) tunneling to establish an encrypted and private network environment. We support IPv4 and IPv6 in a dual-stack setup and provide both public and private networking. Each customer's VMs operate in their own networking namespace for security.
+
+### Block Storage
+
+We use Storage Performance Development Toolkit ([SPDK](https://spdk.io)) to provide virtualized block storage to VMs. SPDK enables enterprise features such as snapshot and replication. We encrypt the data encryption key itself following security best practices.
+
+### Managed Postgres
+
+Fully managed PostgreSQL databases with automatic backups, read replicas, firewall rules, and custom configuration support.
+
+### GitHub Actions Integration
+
+Self-hosted GitHub Actions runners with automatic cache management, perfect for CI/CD pipelines.
+
+### Attribute-Based Access Control
+
+With ABAC, you can define attributes, roles, and permissions for users and give them fine-grained access to resources.
+
+## Popular use cases
+
+<CardGroup cols={2}>
+  <Card title="CI/CD Pipelines" icon="gears">
+    Ephemeral workloads like GitHub Actions with ~3x cost savings.
+  </Card>
+  <Card title="Development Environments" icon="laptop-code">
+    Spin up VMs for compute/memory heavy tests and development.
+  </Card>
+  <Card title="Private Cloud" icon="shield">
+    Build your own cloud for portability, security, or compliance reasons.
+  </Card>
+  <Card title="Portable Deployments" icon="boxes-stacked">
+    Deploy apps with Kamal or similar tools on open, portable infrastructure.
+  </Card>
+</CardGroup>
+
+## Technology stack
+
+**Control Plane**: Ruby program using [Roda](https://roda.jeremyevans.net/) framework, [Sequel](http://sequel.jeremyevans.net/) for database access, and [Rodauth](http://rodauth.jeremyevans.net/) for authentication. Communicates with data plane servers via SSH using [net-ssh](https://github.com/net-ssh/net-ssh).
+
+**Cloud Console**: Server-side web app with [Tailwind CSS](https://tailwindcss.com) and components from [Tailwind UI](https://tailwindui.com).
+
+**Data Plane**: Leverages open source software including Cloud Hypervisor for VMs, IPsec for networking, SPDK for storage, and Linux nftables for firewalls and load balancers.
+
+## Next steps
+
+<Steps>
+  <Step title="Try the Managed Service">
+    Sign up at [console.ubicloud.com](https://console.ubicloud.com) and create your first VM.
+  </Step>
+  <Step title="Install the CLI">
+    Install the `ubi` CLI tool to manage resources from your terminal.
+  </Step>
+  <Step title="Build Your Own Cloud">
+    Follow our [installation guide](/installation) to self-host Ubicloud.
+  </Step>
+  <Step title="Join the Community">
+    Get help in our [Community Forum](https://github.com/ubicloud/ubicloud/discussions).
+  </Step>
+</Steps>
+
+<Note>
+  **Questions?** Check out our [Community Forum](https://github.com/ubicloud/ubicloud/discussions) or explore the [source code on GitHub](https://github.com/ubicloud/ubicloud).
+</Note>

@@ -1,0 +1,543 @@
+---
+title: Projects
+description: How Ubicloud organizes resources with the Project model for multi-tenancy
+---
+
+## Overview
+
+In Ubicloud, a **Project** is the primary organizational unit for cloud resources. Projects provide:
+
+- **Multi-tenancy**: Isolate resources between different teams or customers
+- **Access control**: Manage who can view and modify resources
+- **Billing**: Track costs and generate invoices per project
+- **Resource organization**: Group VMs, databases, networks, etc.
+
+<Info>
+Every cloud resource (VM, database, firewall, etc.) belongs to exactly one Project.
+</Info>
+
+## Project Model
+
+From `model/project.rb`:
+
+```ruby
+class Project < Sequel::Model
+  # Associations
+  many_to_many :accounts, join_table: :access_tag
+  one_to_many :vms
+  one_to_many :postgres_resources
+  one_to_many :minio_clusters
+  one_to_many :private_subnets
+  one_to_many :firewalls
+  one_to_many :load_balancers
+  one_to_many :kubernetes_clusters
+  many_to_many :github_runners
+  one_to_many :ssh_public_keys
+  one_to_many :invoices
+  one_to_many :quotas, class: :ProjectQuota
+  one_to_many :locations  # Private locations
+  
+  # Billing
+  many_to_one :billing_info
+  many_to_many :payment_methods
+end
+```
+
+### Database Schema
+
+From the table definition in `model/project.rb`:
+
+```sql
+-- Table: project
+CREATE TABLE project (
+  id              uuid PRIMARY KEY,
+  name            text NOT NULL,
+  visible         boolean NOT NULL DEFAULT true,
+  billing_info_id uuid,
+  credit          numeric NOT NULL DEFAULT 0,
+  discount        integer NOT NULL DEFAULT 0,
+  created_at      timestamp with time zone NOT NULL DEFAULT now(),
+  feature_flags   jsonb NOT NULL DEFAULT '{}'::jsonb,
+  billable        boolean NOT NULL DEFAULT true,
+  reputation      text NOT NULL DEFAULT 'new'
+);
+
+-- Constraints
+ALTER TABLE project ADD CONSTRAINT max_discount_amount 
+  CHECK (discount <= 100);
+ALTER TABLE project ADD CONSTRAINT min_credit_amount 
+  CHECK (credit >= 0);
+ALTER TABLE project ADD CONSTRAINT reputation_check 
+  CHECK (reputation IN ('new', 'verified', 'limited'));
+```
+
+## Project Fields
+
+### Core Fields
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | UUID | Unique identifier (UBID format) |
+| `name` | Text | Human-readable name (DNS-compatible) |
+| `visible` | Boolean | Whether project is active (soft delete) |
+| `created_at` | Timestamp | When project was created |
+
+### Billing Fields
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `billing_info_id` | UUID | Link to billing information |
+| `credit` | Numeric | Account credit balance |
+| `discount` | Integer | Percentage discount (0-100) |
+| `billable` | Boolean | Whether to generate invoices |
+
+### Reputation System
+
+| Reputation | Description |
+|------------|-------------|
+| `new` | Default for new projects - restrictive quotas |
+| `verified` | Trusted projects - higher quotas |
+| `limited` | Problematic projects - reduced quotas |
+
+From `model/project.rb:163`:
+
+```ruby
+def effective_quota_value(resource_type)
+  default_quota = ProjectQuota.default_quotas[resource_type]
+  override_quota_value = quotas_dataset.first(quota_id: default_quota["id"])&.value
+  override_quota_value || default_quota["#{reputation}_value"]
+end
+```
+
+## Resource Organization
+
+All major cloud resources belong to a project:
+
+```mermaid
+graph TB
+    Project[Project]
+    
+    Project --> VMs[Virtual Machines]
+    Project --> PG[PostgreSQL Databases]
+    Project --> K8s[Kubernetes Clusters]
+    Project --> GH[GitHub Runners]
+    Project --> Subnets[Private Subnets]
+    Project --> FW[Firewalls]
+    Project --> LB[Load Balancers]
+    Project --> S3[MinIO Clusters]
+    
+    Subnets --> NICs[Network Interfaces]
+    VMs --> NICs
+    
+    Project --> SSH[SSH Keys]
+    VMs --> SSH
+    
+    Project --> Billing[Billing Info]
+    Billing --> Payment[Payment Methods]
+    Billing --> Invoices
+```
+
+### Resource Associations
+
+From `model/project.rb:27`:
+
+```ruby
+RESOURCE_ASSOCIATIONS = [
+  :vms,
+  :minio_clusters,
+  :private_subnets,
+  :postgres_resources,
+  :firewalls,
+  :load_balancers,
+  :kubernetes_clusters,
+  :github_runners
+]
+```
+
+## Access Control
+
+Projects use Attribute-Based Access Control (ABAC) for fine-grained permissions.
+
+### Account-Project Relationship
+
+From `model/project.rb:15`:
+
+```ruby
+many_to_many :accounts, join_table: :access_tag, right_key: :hyper_tag_id
+```
+
+Multiple accounts (users) can access a project with different permission levels.
+
+### Access Control Entries
+
+```ruby
+one_to_many :access_control_entries
+
+# Example: Grant a user access to a project
+AccessControlEntry.create(
+  project_id: project.id,
+  subject_id: user.id,
+  action_type_id: ActionType["VmCreate"].id,
+  object_tag_id: project.object_tags.first.id
+)
+```
+
+<Note>
+See the [ABAC documentation](https://www.ubicloud.com/docs/architecture/attribute-based-access-control-abac) for detailed information on permissions and roles.
+</Note>
+
+## Quotas and Limits
+
+Projects enforce resource quotas based on reputation.
+
+### Quota Types
+
+From `model/project.rb:150`:
+
+```ruby
+def current_resource_usage(resource_type)
+  case resource_type
+  when "VmVCpu"
+    vms_dataset.sum(:vcpus) || 0
+  when "GithubRunnerVCpu"
+    GithubRunner.where(installation_id: github_installations_dataset.select(:id))
+      .total_active_runner_vcpus
+  when "PostgresVCpu"
+    postgres_resources_dataset.association_join(servers: :vm)
+      .sum(:vcpus) || 0
+  when "KubernetesVCpu"
+    # Sum of control plane and nodepool vCPUs
+    # ...
+  end
+end
+```
+
+### Checking Quotas
+
+```ruby
+def quota_available?(resource_type, requested_additional_usage)
+  effective_quota_value(resource_type) >= 
+    current_resource_usage(resource_type) + requested_additional_usage
+end
+
+# Usage:
+if project.quota_available?("VmVCpu", 4)
+  # Create 4-vCPU VM
+else
+  fail "Quota exceeded"
+end
+```
+
+## Billing Integration
+
+### Payment Methods
+
+From `model/project.rb:66`:
+
+```ruby
+def has_valid_payment_method?
+  return true unless Config.stripe_secret_key
+  return true if discount == 100  # 100% discount
+  
+  !!billing_info&.payment_methods&.any? || 
+    (!!billing_info && credit > 0)
+end
+```
+
+### Invoice Generation
+
+From `model/project.rb:131`:
+
+```ruby
+def current_invoice
+  begin_time = invoices_dataset.get(:end_time) || 
+    Time.new(Time.now.year, Time.now.month, 1)
+  end_time = Time.now
+  
+  invoice = InvoiceGenerator.new(
+    begin_time, end_time, project_ids: [id]
+  ).run.first
+  
+  # Returns Invoice with:
+  # - resources: line items
+  # - subtotal: pre-discount amount
+  # - credit: applied credit
+  # - discount: percentage discount
+  # - cost: final amount
+end
+```
+
+### Billing Records
+
+Ubicloud tracks granular billing records:
+
+```ruby
+# From billing system
+BillingRecord.create(
+  project_id: project.id,
+  resource_id: vm.id,
+  resource_name: vm.name,
+  billing_rate_id: "VmVCpu",
+  amount: 4.0,  # 4 vCPUs
+  duration: 3600,  # 1 hour in seconds
+)
+```
+
+## Location Management
+
+Projects can define private locations (BYOC - Bring Your Own Cloud).
+
+### Default Locations
+
+From `model/project.rb:73`:
+
+```ruby
+def default_location
+  # Find location with most available capacity
+  location_max_capacity = DB[:vm_host]
+    .join(:location, id: :location_id)
+    .where(allocation_state: "accepting")
+    .select_group(:location_id)
+    .reverse { sum(total_cores - used_cores) }
+    .single_value
+  
+  cond = location_max_capacity ? 
+    {id: location_max_capacity} : {visible: true}
+  Location[cond].display_name
+end
+```
+
+### Private Locations
+
+```ruby
+# Projects can have their own locations
+one_to_many :locations
+
+# Example: Create a private location
+Location.create(
+  project_id: project.id,
+  name: "my-datacenter",
+  display_name: "My Data Center",
+  ui_name: "my-datacenter",
+  visible: false,  # Only visible to this project
+  provider: "hetzner"
+)
+```
+
+## Feature Flags
+
+Projects support feature flags for gradual rollouts.
+
+### Defining Feature Flags
+
+From `model/project.rb:194`:
+
+```ruby
+feature_flag(
+  :gpu_vm,                    # Enable GPU VMs
+  :postgres_lantern,          # Enable Lantern extension
+  :postgres_paradedb,         # Enable ParadeDB extension
+  :ipv6_disabled,             # Disable IPv6
+  :private_locations,         # Enable private locations
+  :vm_public_ssh_keys,        # Enable public SSH keys
+  # ... more flags ...
+)
+```
+
+### Using Feature Flags
+
+```ruby
+# Set a flag
+project.set_ff_gpu_vm(true)
+
+# Get a flag
+if project.get_ff_gpu_vm
+  # Enable GPU features
+end
+
+# Feature flags are stored in JSONB:
+project.feature_flags
+# => {"gpu_vm" => true, "postgres_lantern" => false, ...}
+```
+
+## Project Lifecycle
+
+### Creating a Project
+
+```ruby
+# From web console or API
+project = Project.create(
+  name: "my-project",
+  id: Project.generate_uuid
+)
+
+# Grant creator access
+AccessControlEntry.create(
+  project_id: project.id,
+  subject_id: current_account.id,
+  # ... permissions ...
+)
+```
+
+### Default Resources
+
+When a VM is created without specifying a subnet:
+
+From `model/project.rb:182`:
+
+```ruby
+def default_private_subnet(location)
+  name = "default-#{location.display_name[0, 55]}"
+  location_id = location.id
+  
+  ps = private_subnets_dataset.first(location_id: location_id, name: name)
+  ps || Prog::Vnet::SubnetNexus.assemble(
+    id, name: name, location_id: location_id
+  ).subject
+end
+```
+
+### Soft Deletion
+
+From `model/project.rb:107`:
+
+```ruby
+def soft_delete
+  DB.transaction do
+    # Remove access tags and ACEs
+    DB[:access_tag].where(project_id: id).delete
+    access_control_entries_dataset.destroy
+    
+    # Remove tag associations
+    %w[subject action object].each do |tag_type|
+      dataset = send(:"#{tag_type}_tags_dataset")
+      DB[:"applied_#{tag_type}_tag"]
+        .where(tag_id: dataset.select(:id)).delete
+      dataset.destroy
+    end
+    
+    # Destroy GitHub installations
+    github_installations.each { |gi|
+      Prog::Github::DestroyGithubInstallation.assemble(gi)
+    }
+    
+    # Mark as invisible (keep for billing history)
+    update(visible: false)
+  end
+end
+```
+
+<Note>
+Projects are soft-deleted to preserve billing history. The database records remain but `visible` is set to `false`.
+</Note>
+
+### Active Projects
+
+From `model/project.rb:127`:
+
+```ruby
+def active?
+  visible && accounts_dataset.exclude(suspended_at: nil).empty?
+end
+```
+
+## Project Validation
+
+From `model/project.rb:175`:
+
+```ruby
+def validate
+  super
+  if new? || changed_columns.include?(:name)
+    validates_format(
+      /\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\z/i,
+      :name,
+      message: "must be less than 64 characters and only include " \
+               "ASCII letters, numbers, and dashes, and must start " \
+               "and end with an ASCII letter or number"
+    )
+  end
+end
+```
+
+Valid project names:
+- `my-project` ✓
+- `app-prod-2024` ✓
+- `test123` ✓
+- `-invalid-` ✗ (starts/ends with dash)
+- `my_project` ✗ (underscores not allowed)
+- `VeryLongProjectNameThatExceedsSixtyFourCharactersAndWillBeRejected` ✗ (too long)
+
+## Resource Paths
+
+From `model/project.rb:90`:
+
+```ruby
+def path
+  "/project/#{ubid}"
+end
+```
+
+Projects are accessible at:
+- Web Console: `https://console.ubicloud.com/project/<ubid>`
+- API: `https://api.ubicloud.com/project/<ubid>`
+
+## Example Usage
+
+### Creating a VM in a Project
+
+```ruby
+# Find or create project
+project = Project.first(name: "production") || 
+  Project.create(name: "production")
+
+# Check quota
+unless project.quota_available?("VmVCpu", 4)
+  fail "Insufficient vCPU quota"
+end
+
+# Create VM
+vm = Prog::Vm::Nexus.assemble(
+  ssh_public_key,
+  project_id: project.id,
+  name: "web-server",
+  size: "standard-4",  # 4 vCPUs
+  location_id: Location::HETZNER_FSN1_ID
+).subject
+```
+
+### Listing Project Resources
+
+```ruby
+project = Project["project-ubid"]
+
+# List all VMs
+project.vms.each do |vm|
+  puts "#{vm.name}: #{vm.display_state}"
+end
+
+# Check if project has any resources
+if project.has_resources?
+  puts "Project has active resources"
+end
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Locations" icon="map-pin" href="/concepts/locations">
+    Learn how Projects use Locations to deploy resources in different regions
+  </Card>
+  
+  <Card title="Access Control" icon="shield" href="https://www.ubicloud.com/docs/architecture/attribute-based-access-control-abac">
+    Understand ABAC for fine-grained project permissions
+  </Card>
+  
+  <Card title="Billing" icon="credit-card" href="/billing">
+    See how project billing and invoicing works
+  </Card>
+  
+  <Card title="Architecture" icon="diagram-project" href="/concepts/architecture">
+    Return to the architecture overview
+  </Card>
+</CardGroup>

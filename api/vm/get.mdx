@@ -1,0 +1,120 @@
+---
+title: Get VM Details
+api: GET /project/{project_id}/location/{location}/vm/{vm_reference}
+---
+
+Retrieve details of a specific virtual machine.
+
+## Path Parameters
+
+<ParamField path="project_id" type="string" required>
+  ID of the project
+  
+  Example: `pjkkmx0f2vke4h36nk9cm8v8q0`
+  
+  Pattern: `^pj[0-9a-hj-km-np-tv-z]{24}$`
+</ParamField>
+
+<ParamField path="location" type="string" required>
+  The Ubicloud location/region
+  
+  Example: `eu-central-h1`
+</ParamField>
+
+<ParamField path="vm_reference" type="string" required>
+  Virtual machine ID or name
+  
+  Example: `my-vm-name` or `vmn30gjk1d1e2jj34v9x0dq4rp`
+</ParamField>
+
+## Response
+
+<ResponseField name="id" type="string" required>
+  ID of the VM
+  
+  Example: `vmhfy8gff8c67hasb0eez2k1pd`
+  
+  Pattern: `^vm[0-9a-hj-km-np-tv-z]{24}$`
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  Name of the VM
+  
+  Example: `my-vm-name`
+</ResponseField>
+
+<ResponseField name="location" type="string" required>
+  Location of the VM
+  
+  Example: `eu-central-h1`
+</ResponseField>
+
+<ResponseField name="size" type="string" required>
+  Size of the underlying VM
+</ResponseField>
+
+<ResponseField name="state" type="string" required>
+  State of the VM
+</ResponseField>
+
+<ResponseField name="storage_size_gib" type="integer" required>
+  Storage size in GiB
+</ResponseField>
+
+<ResponseField name="ip4" type="string" required>
+  IPv4 address (nullable)
+  
+  Format: ipv4
+</ResponseField>
+
+<ResponseField name="ip4_enabled" type="boolean" required>
+  Whether IPv4 is enabled
+</ResponseField>
+
+<ResponseField name="ip6" type="string" required>
+  IPv6 address (nullable)
+  
+  Format: ipv6
+</ResponseField>
+
+<ResponseField name="unix_user" type="string" required>
+  Unix user of the VM
+</ResponseField>
+
+<ResponseField name="firewalls" type="array" required>
+  List of firewalls attached to the VM
+</ResponseField>
+
+<ResponseField name="private_ipv4" type="string" required>
+  Private IPv4 address
+  
+  Format: ipv4
+</ResponseField>
+
+<ResponseField name="private_ipv6" type="string" required>
+  Private IPv6 address
+  
+  Format: ipv6
+</ResponseField>
+
+<ResponseField name="subnet" type="string" required>
+  Subnet of the VM
+</ResponseField>
+
+<ResponseField name="gpu" type="string">
+  GPU configuration
+</ResponseField>
+
+<CodeGroup>
+```bash cURL (by name)
+curl -X GET "https://api.ubicloud.com/project/pjkkmx0f2vke4h36nk9cm8v8q0/location/eu-central-h1/vm/my-vm-name" \
+  -H "Authorization: Bearer $UBICLOUD_API_KEY" \
+  -H "Content-Type: application/json"
+```
+
+```bash cURL (by ID)
+curl -X GET "https://api.ubicloud.com/project/pjkkmx0f2vke4h36nk9cm8v8q0/location/eu-central-h1/vm/vmhfy8gff8c67hasb0eez2k1pd" \
+  -H "Authorization: Bearer $UBICLOUD_API_KEY" \
+  -H "Content-Type: application/json"
+```
+</CodeGroup>

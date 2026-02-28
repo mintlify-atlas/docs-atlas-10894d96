@@ -1,0 +1,177 @@
+---
+title: "Private Subnet Endpoints"
+description: "Manage private subnets"
+---
+
+## List Private Subnets
+
+<CodeGroup>
+```bash cURL
+curl -X GET "https://api.ubicloud.com/project/{project_id}/location/{location}/private-subnet" \
+  -H "Authorization: Bearer $API_KEY"
+```
+</CodeGroup>
+
+### Path Parameters
+
+<ParamField path="project_id" type="string" required>
+  ID of the project
+</ParamField>
+
+<ParamField path="location" type="string" required>
+  The Ubicloud location/region
+</ParamField>
+
+### Query Parameters
+
+<ParamField query="start_after" type="string">
+  Pagination - Start after
+</ParamField>
+
+<ParamField query="page_size" type="integer" default="10">
+  Pagination - Page size
+</ParamField>
+
+<ParamField query="order_column" type="string" default="id">
+  Pagination - Order column
+</ParamField>
+
+### Response
+
+<ResponseField name="count" type="integer" required>
+  Total number of private subnets
+</ResponseField>
+
+<ResponseField name="items" type="array" required>
+  Array of private subnet objects
+</ResponseField>
+
+## Get Private Subnet Details
+
+<CodeGroup>
+```bash cURL
+curl -X GET "https://api.ubicloud.com/project/{project_id}/location/{location}/private-subnet/{private_subnet_reference}" \
+  -H "Authorization: Bearer $API_KEY"
+```
+</CodeGroup>
+
+### Response
+
+<ResponseField name="id" type="string" required>
+  ID of the subnet
+  
+  **Pattern:** `^ps[0-9a-hj-km-np-tv-z]{24}$`
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  Name of the subnet
+</ResponseField>
+
+<ResponseField name="location" type="string" required>
+  Location of the subnet
+</ResponseField>
+
+<ResponseField name="state" type="string" required>
+  State of the subnet
+</ResponseField>
+
+<ResponseField name="net4" type="string" required>
+  IPv4 CIDR of the subnet
+</ResponseField>
+
+<ResponseField name="net6" type="string" required>
+  IPv6 CIDR of the subnet
+</ResponseField>
+
+<ResponseField name="firewalls" type="array" required>
+  Array of firewall objects
+</ResponseField>
+
+<ResponseField name="nics" type="array" required>
+  List of NICs
+</ResponseField>
+
+## Create Private Subnet
+
+<CodeGroup>
+```bash cURL
+curl -X POST "https://api.ubicloud.com/project/{project_id}/location/{location}/private-subnet/{private_subnet_reference}" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "firewall_id": "fwfg7td83em22qfw9pq5xyfqb7"
+  }'
+```
+</CodeGroup>
+
+### Body Parameters
+
+<ParamField body="firewall_id" type="string">
+  ID of firewall to attach
+</ParamField>
+
+## Delete Private Subnet
+
+<CodeGroup>
+```bash cURL
+curl -X DELETE "https://api.ubicloud.com/project/{project_id}/location/{location}/private-subnet/{private_subnet_reference}" \
+  -H "Authorization: Bearer $API_KEY"
+```
+</CodeGroup>
+
+Returns a `204 No Content` status code on successful deletion.
+
+## Connect Private Subnets
+
+<CodeGroup>
+```bash cURL
+curl -X POST "https://api.ubicloud.com/project/{project_id}/location/{location}/private-subnet/{private_subnet_reference}/connect" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "connected-subnet-id": "ps3dngttwvje2kmr2sn8x12x4r"
+  }'
+```
+</CodeGroup>
+
+### Body Parameters
+
+<ParamField body="connected-subnet-id" type="string" required>
+  ID of the subnet to connect to
+</ParamField>
+
+## Disconnect Private Subnets
+
+<CodeGroup>
+```bash cURL
+curl -X POST "https://api.ubicloud.com/project/{project_id}/location/{location}/private-subnet/{private_subnet_reference}/disconnect/{private_subnet_id}" \
+  -H "Authorization: Bearer $API_KEY"
+```
+</CodeGroup>
+
+### Path Parameters
+
+<ParamField path="private_subnet_id" type="string" required>
+  ID of the private subnet to disconnect
+  
+  **Pattern:** `^ps[0-9a-hj-km-np-tv-z]{24}$`
+</ParamField>
+
+## Rename Private Subnet
+
+<CodeGroup>
+```bash cURL
+curl -X POST "https://api.ubicloud.com/project/{project_id}/location/{location}/private-subnet/{private_subnet_reference}/rename" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "new-subnet-name"
+  }'
+```
+</CodeGroup>
+
+### Body Parameters
+
+<ParamField body="name" type="string" required>
+  New name for private subnet
+</ParamField>

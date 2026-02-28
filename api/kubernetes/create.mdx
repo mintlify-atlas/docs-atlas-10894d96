@@ -1,0 +1,163 @@
+---
+title: "Create Kubernetes Cluster"
+api: "POST /project/{project_id}/location/{location}/kubernetes-cluster/{kubernetes_cluster_reference}"
+description: "Create a new Kubernetes cluster"
+---
+
+## Path Parameters
+
+<ParamField path="project_id" type="string" required>
+  ID of the project
+  
+  **Pattern:** `^pj[0-9a-hj-km-np-tv-z]{24}$`
+  
+  **Example:** `pjkkmx0f2vke4h36nk9cm8v8q0`
+</ParamField>
+
+<ParamField path="location" type="string" required>
+  The Ubicloud location/region
+  
+  **Example:** `eu-central-h1`
+</ParamField>
+
+<ParamField path="kubernetes_cluster_reference" type="string" required>
+  Kubernetes cluster ID or name
+  
+  **Pattern:** `^[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?$`
+</ParamField>
+
+## Body Parameters
+
+<ParamField body="version" type="string" required>
+  Version of the kubernetes cluster
+  
+  **Example:** `1.28.0`
+</ParamField>
+
+<ParamField body="worker_size" type="string" required>
+  Size of each worker VM
+  
+  **Example:** `standard-4`
+</ParamField>
+
+<ParamField body="cp_nodes" type="integer">
+  Number of control plane nodes
+  
+  **Example:** `3`
+</ParamField>
+
+<ParamField body="worker_nodes" type="integer">
+  Number of worker nodes
+  
+  **Example:** `3`
+</ParamField>
+
+## Response
+
+<ResponseField name="id" type="string" required>
+  ID of the KubernetesCluster
+  
+  **Pattern:** `^kc[0-9a-hj-km-np-tv-z]{24}$`
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  Name of the KubernetesCluster
+</ResponseField>
+
+<ResponseField name="location" type="string" required>
+  Location of the KubernetesCluster
+</ResponseField>
+
+<ResponseField name="version" type="string" required>
+  Version of the KubernetesCluster
+</ResponseField>
+
+<ResponseField name="display_state" type="string">
+  State of the KubernetesCluster
+</ResponseField>
+
+<ResponseField name="cp_node_count" type="integer" required>
+  Number of control plane nodes
+</ResponseField>
+
+<ResponseField name="node_size" type="string" required>
+  Size of each control plane node
+</ResponseField>
+
+<ResponseField name="cp_vms" type="array">
+  Array of control plane VM objects
+</ResponseField>
+
+<ResponseField name="nodepools" type="array">
+  Array of nodepool objects
+  
+  <Expandable title="KubernetesNodepool">
+    <ResponseField name="id" type="string" required>
+      ID of the KubernetesNodepool
+    </ResponseField>
+    
+    <ResponseField name="name" type="string" required>
+      Name of the KubernetesNodepool
+    </ResponseField>
+    
+    <ResponseField name="kubernetes_cluster_id" type="string" required>
+      Parent KubernetesCluster id
+    </ResponseField>
+    
+    <ResponseField name="node_count" type="integer" required>
+      Number of worker nodes
+    </ResponseField>
+    
+    <ResponseField name="node_size" type="string" required>
+      Size of each worker node
+    </ResponseField>
+    
+    <ResponseField name="vms" type="array">
+      Worker VMs definition
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="services_load_balancer_url" type="string">
+  Services load balancer URL
+</ResponseField>
+
+<RequestExample>
+```bash cURL
+curl -X POST "https://api.ubicloud.com/project/{project_id}/location/eu-central-h1/kubernetes-cluster/my-k8s-cluster" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "version": "1.28.0",
+    "worker_size": "standard-4",
+    "cp_nodes": 3,
+    "worker_nodes": 3
+  }'
+```
+</RequestExample>
+
+<ResponseExample>
+```json 200
+{
+  "id": "kcqxhqbg86sj0ng5e9ck5n191z",
+  "name": "my-k8s-cluster",
+  "location": "eu-central-h1",
+  "version": "1.28.0",
+  "display_state": "creating",
+  "cp_node_count": 3,
+  "node_size": "standard-2",
+  "cp_vms": [],
+  "nodepools": [
+    {
+      "id": "knqxhqbg86sj0ng5e9ck5n191z",
+      "name": "default-pool",
+      "kubernetes_cluster_id": "kcqxhqbg86sj0ng5e9ck5n191z",
+      "node_count": 3,
+      "node_size": "standard-4",
+      "vms": []
+    }
+  ],
+  "services_load_balancer_url": null
+}
+```
+</ResponseExample>

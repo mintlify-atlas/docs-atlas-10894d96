@@ -1,0 +1,574 @@
+---
+title: 'Load Balancer Commands'
+description: 'Manage load balancers with the Ubicloud CLI'
+icon: 'scale-balanced'
+---
+
+## Overview
+
+Manage load balancers to distribute traffic across multiple virtual machines. Load balancers support HTTP/HTTPS health checks, SSL certificates, and multiple load balancing algorithms.
+
+## List Load Balancers
+
+List all load balancers in your account:
+
+```bash
+ubi lb list
+```
+
+<ParamField path="--no-headers" type="flag">
+  Don't display column headers in output.
+</ParamField>
+
+## Create a Load Balancer
+
+Create a new load balancer:
+
+```bash
+ubi lb location/lb-name create [options] (ps-name | ps-id) src-port dst-port
+```
+
+### Arguments
+
+<ParamField path="location/lb-name" type="string" required>
+  Location and name for the load balancer (e.g., `eu-central-h1/my-lb`).
+</ParamField>
+
+<ParamField path="ps-name | ps-id" type="string" required>
+  Private subnet name or ID where the load balancer will be created.
+</ParamField>
+
+<ParamField path="src-port" type="integer" required>
+  External port that the load balancer listens on.
+</ParamField>
+
+<ParamField path="dst-port" type="integer" required>
+  Internal port to forward traffic to on backend VMs.
+</ParamField>
+
+### Options
+
+<ParamField path="-a, --algorithm" type="string" default="round_robin">
+  Load balancing algorithm.
+  
+  **Options:**
+  - `round_robin` - Distribute evenly across backends
+  - `hash_based` - Consistent hashing based on source IP
+</ParamField>
+
+<ParamField path="-p, --check-protocol" type="string" default="http">
+  Health check protocol.
+  
+  **Options:**
+  - `http` - HTTP health checks
+  - `https` - HTTPS health checks
+  - `tcp` - TCP connection checks
+</ParamField>
+
+<ParamField path="-e, --check-endpoint" type="string" default="/">
+  Health check endpoint path (for HTTP/HTTPS).
+  
+  Example: `/health`, `/api/health`
+</ParamField>
+
+<ParamField path="-s, --stack" type="string" default="dual">
+  IP stack configuration.
+  
+  **Options:**
+  - `dual` - IPv4 and IPv6
+  - `ipv4` - IPv4 only
+  - `ipv6` - IPv6 only
+</ParamField>
+
+<ParamField path="-c, --cert-enabled" type="boolean" default="false">
+  Enable SSL certificate for HTTPS.
+  
+  Values: `true`, `false`
+</ParamField>
+
+### Examples
+
+<CodeGroup>
+```bash HTTP Load Balancer
+# Basic HTTP load balancer
+ubi lb eu-central-h1/web-lb create \
+  web-subnet 80 8080
+```
+
+```bash HTTPS Load Balancer
+# HTTPS load balancer with SSL
+ubi lb eu-central-h1/secure-lb create \
+  --cert-enabled true \
+  --check-protocol https \
+  web-subnet 443 8443
+```
+
+```bash Custom Health Check
+# Load balancer with custom health endpoint
+ubi lb eu-central-h1/api-lb create \
+  --check-endpoint /api/health \
+  --check-protocol http \
+  api-subnet 80 3000
+```
+
+```bash Hash-Based Load Balancing
+# Sticky sessions with hash-based algorithm
+ubi lb eu-central-h1/app-lb create \
+  --algorithm hash_based \
+  app-subnet 80 8080
+```
+
+```bash IPv4 Only
+# IPv4-only load balancer
+ubi lb eu-central-h1/legacy-lb create \
+  --stack ipv4 \
+  legacy-subnet 80 8080
+```
+</CodeGroup>
+
+## Show Load Balancer Details
+
+Display detailed information about a load balancer:
+
+```bash
+ubi lb (location/lb-name | lb-id) show [options]
+```
+
+### Options
+
+<ParamField path="-f, --fields" type="string">
+  Comma-separated list of fields to display.
+</ParamField>
+
+### Example
+
+```bash
+ubi lb eu-central-h1/my-lb show
+```
+
+## Update Load Balancer
+
+Update load balancer configuration:
+
+```bash
+ubi lb (location/lb-name | lb-id) update algorithm src-port dst-port health-check-endpoint cert-enabled [(vm-name | vm-id) [...]]
+```
+
+### Arguments
+
+<ParamField path="algorithm" type="string" required>
+  Load balancing algorithm: `round_robin` or `hash_based`.
+</ParamField>
+
+<ParamField path="src-port" type="integer" required>
+  New source port.
+</ParamField>
+
+<ParamField path="dst-port" type="integer" required>
+  New destination port.
+</ParamField>
+
+<ParamField path="health-check-endpoint" type="string" required>
+  Health check endpoint path.
+</ParamField>
+
+<ParamField path="cert-enabled" type="boolean" required>
+  SSL certificate enabled: `true` or `false`.
+</ParamField>
+
+<ParamField path="vm-name | vm-id" type="string" optional>
+  Optionally specify list of VMs to attach (replaces current list).
+</ParamField>
+
+### Examples
+
+<CodeGroup>
+```bash Update Ports
+# Change port configuration
+ubi lb eu-central-h1/my-lb update \
+  round_robin 8080 80 /health false
+```
+
+```bash Enable SSL
+# Enable SSL certificate
+ubi lb eu-central-h1/my-lb update \
+  round_robin 443 8443 / true
+```
+
+```bash Update with VMs
+# Update config and attach specific VMs
+ubi lb eu-central-h1/my-lb update \
+  hash_based 80 8080 /api/health false \
+  vm-1 vm-2 vm-3
+```
+</CodeGroup>
+
+## VM Management
+
+### Attach VM
+
+Add a virtual machine to the load balancer:
+
+```bash
+ubi lb (location/lb-name | lb-id) attach-vm (vm-name | vm-id)
+```
+
+### Example
+
+```bash
+ubi lb eu-central-h1/web-lb attach-vm web-server-01
+```
+
+### Detach VM
+
+Remove a virtual machine from the load balancer:
+
+```bash
+ubi lb (location/lb-name | lb-id) detach-vm (vm-name | vm-id)
+```
+
+### Example
+
+```bash
+ubi lb eu-central-h1/web-lb detach-vm web-server-01
+```
+
+## SSL Certificate Management
+
+### Enable SSL Certificate
+
+Enable SSL/TLS certificate:
+
+```bash
+ubi lb (location/lb-name | lb-id) enable-ssl-certificate
+```
+
+### Disable SSL Certificate
+
+Disable SSL/TLS certificate:
+
+```bash
+ubi lb (location/lb-name | lb-id) disable-ssl-certificate
+```
+
+### Examples
+
+<CodeGroup>
+```bash Enable SSL
+ubi lb eu-central-h1/web-lb enable-ssl-certificate
+```
+
+```bash Disable SSL
+ubi lb eu-central-h1/web-lb disable-ssl-certificate
+```
+</CodeGroup>
+
+## Administrative Commands
+
+### Rename Load Balancer
+
+Change the load balancer name:
+
+```bash
+ubi lb (location/lb-name | lb-id) rename new-name
+```
+
+### Example
+
+```bash
+ubi lb eu-central-h1/old-name rename new-name
+```
+
+### Delete Load Balancer
+
+Permanently delete a load balancer:
+
+```bash
+ubi lb (location/lb-name | lb-id) destroy
+```
+
+### Example
+
+```bash
+ubi lb eu-central-h1/my-lb destroy
+```
+
+<Warning>
+This operation is irreversible. Traffic distribution will stop immediately.
+</Warning>
+
+## Common Load Balancer Configurations
+
+### Web Application Load Balancer
+
+```bash
+# Create private subnet
+ubi ps eu-central-h1/web-subnet create
+
+# Create VMs
+ubi vm eu-central-h1/web-01 create \
+  --private-subnet-id web-subnet \
+  my-key
+ubi vm eu-central-h1/web-02 create \
+  --private-subnet-id web-subnet \
+  my-key
+ubi vm eu-central-h1/web-03 create \
+  --private-subnet-id web-subnet \
+  my-key
+
+# Create load balancer
+ubi lb eu-central-h1/web-lb create \
+  --algorithm round_robin \
+  --check-endpoint /health \
+  web-subnet 80 8080
+
+# Attach VMs
+ubi lb eu-central-h1/web-lb attach-vm web-01
+ubi lb eu-central-h1/web-lb attach-vm web-02
+ubi lb eu-central-h1/web-lb attach-vm web-03
+```
+
+### HTTPS API Load Balancer
+
+```bash
+# Create subnet
+ubi ps eu-central-h1/api-subnet create
+
+# Create API servers
+for i in {1..5}; do
+  ubi vm eu-central-h1/api-$i create \
+    --private-subnet-id api-subnet \
+    my-key
+done
+
+# Create HTTPS load balancer
+ubi lb eu-central-h1/api-lb create \
+  --algorithm hash_based \
+  --check-protocol https \
+  --check-endpoint /api/v1/health \
+  --cert-enabled true \
+  api-subnet 443 3000
+
+# Attach all API servers
+for i in {1..5}; do
+  ubi lb eu-central-h1/api-lb attach-vm api-$i
+done
+```
+
+### TCP Load Balancer
+
+```bash
+# For non-HTTP protocols (e.g., database proxy)
+ubi lb eu-central-h1/db-proxy-lb create \
+  --check-protocol tcp \
+  db-subnet 5432 5432
+
+# Attach database proxy VMs
+ubi lb eu-central-h1/db-proxy-lb attach-vm proxy-01
+ubi lb eu-central-h1/db-proxy-lb attach-vm proxy-02
+```
+
+## Best Practices
+
+<AccordionGroup>
+  <Accordion title="Use Health Checks">
+    Configure appropriate health check endpoints:
+    
+    ```bash
+    # Good - specific health endpoint
+    ubi lb eu-central-h1/my-lb create \
+      --check-endpoint /health \
+      subnet 80 8080
+    
+    # For APIs
+    --check-endpoint /api/health
+    
+    # For admin endpoints
+    --check-endpoint /internal/health
+    ```
+    
+    Implement health check endpoints that verify:
+    - Application is running
+    - Database connectivity
+    - External service availability
+  </Accordion>
+
+  <Accordion title="Choose the Right Algorithm">
+    Select algorithm based on requirements:
+    
+    **Round Robin:**
+    - Even distribution of load
+    - Stateless applications
+    - Best for most use cases
+    
+    ```bash
+    --algorithm round_robin
+    ```
+    
+    **Hash-Based:**
+    - Session persistence needed
+    - Cache locality important
+    - Stateful applications
+    
+    ```bash
+    --algorithm hash_based
+    ```
+  </Accordion>
+
+  <Accordion title="Deploy Multiple Backends">
+    Use at least 2 backend VMs for availability:
+    
+    ```bash
+    # Minimum for HA
+    ubi lb eu-central-h1/my-lb attach-vm vm-01
+    ubi lb eu-central-h1/my-lb attach-vm vm-02
+    
+    # Recommended for production
+    for i in {1..3}; do
+      ubi lb eu-central-h1/my-lb attach-vm vm-$i
+    done
+    ```
+  </Accordion>
+
+  <Accordion title="Use SSL for Production">
+    Enable SSL certificates for HTTPS:
+    
+    ```bash
+    ubi lb eu-central-h1/prod-lb create \
+      --cert-enabled true \
+      --check-protocol https \
+      subnet 443 8443
+    ```
+  </Accordion>
+
+  <Accordion title="Monitor Backend Health">
+    Regularly check which backends are healthy:
+    
+    ```bash
+    ubi lb eu-central-h1/my-lb show
+    ```
+    
+    Unhealthy backends are automatically removed from rotation.
+  </Accordion>
+
+  <Accordion title="Gradual Rollouts">
+    Add new VMs one at a time during updates:
+    
+    ```bash
+    # Deploy new version
+    ubi vm eu-central-h1/web-04 create ...
+    
+    # Test new VM
+    curl http://web-04-ip:8080/health
+    
+    # Add to load balancer
+    ubi lb eu-central-h1/web-lb attach-vm web-04
+    
+    # Monitor for issues
+    sleep 300
+    
+    # If successful, remove old VM
+    ubi lb eu-central-h1/web-lb detach-vm web-01
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Troubleshooting
+
+### Load Balancer Not Distributing Traffic
+
+If traffic isn't being distributed:
+
+1. Check load balancer status:
+   ```bash
+   ubi lb eu-central-h1/my-lb show
+   ```
+
+2. Verify VMs are attached:
+   ```bash
+   ubi lb eu-central-h1/my-lb show
+   ```
+
+3. Check health check endpoint:
+   ```bash
+   # Test health endpoint on each VM
+   curl http://vm-ip:dst-port/health
+   ```
+
+### Health Checks Failing
+
+If all backends show as unhealthy:
+
+1. Verify health endpoint exists:
+   ```bash
+   # SSH to VM and test locally
+   ubi vm eu-central-h1/vm-01 ssh
+   curl localhost:8080/health
+   ```
+
+2. Check health check configuration:
+   ```bash
+   ubi lb eu-central-h1/my-lb show
+   ```
+
+3. Update health check if needed:
+   ```bash
+   ubi lb eu-central-h1/my-lb update \
+     round_robin 80 8080 /api/health false
+   ```
+
+### SSL Certificate Issues
+
+If HTTPS isn't working:
+
+1. Verify SSL is enabled:
+   ```bash
+   ubi lb eu-central-h1/my-lb show
+   ```
+
+2. Enable SSL if needed:
+   ```bash
+   ubi lb eu-central-h1/my-lb enable-ssl-certificate
+   ```
+
+3. Test HTTPS connection:
+   ```bash
+   curl -v https://lb-ip/
+   ```
+
+### Backend Not Receiving Traffic
+
+If a specific VM isn't getting requests:
+
+1. Check if VM is attached:
+   ```bash
+   ubi lb eu-central-h1/my-lb show
+   ```
+
+2. Verify VM health:
+   ```bash
+   curl http://vm-ip:dst-port/health
+   ```
+
+3. Check VM is in same subnet:
+   ```bash
+   ubi vm eu-central-h1/my-vm show
+   ubi lb eu-central-h1/my-lb show
+   ```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Virtual Machines" icon="server" href="/cli/vm">
+    Deploy backend VMs
+  </Card>
+  <Card title="Private Subnets" icon="network-wired" href="/cli/private-subnet">
+    Create isolated networks
+  </Card>
+  <Card title="Firewalls" icon="shield" href="/cli/firewall">
+    Control network access
+  </Card>
+  <Card title="Kubernetes" icon="dharmachakra" href="/cli/kubernetes">
+    Use with Kubernetes services
+  </Card>
+</CardGroup>

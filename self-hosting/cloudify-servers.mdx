@@ -1,0 +1,270 @@
+---
+title: Cloudifying Bare Metal Servers
+description: Transform bare metal servers into cloud infrastructure with Ubicloud
+---
+
+Cloudifying is the process of transforming a bare metal server into cloud infrastructure that can host virtual machines and other cloud resources. This guide shows you how to cloudify servers using Hetzner as an example.
+
+## Prerequisites
+
+Before cloudifying a server, you need:
+
+1. **Running Control Plane**: A deployed Ubicloud control plane (see [Docker Deployment](/guides/docker-deployment))
+2. **Bare Metal Server**: A server from a supported provider with Ubuntu 24.04 LTS installed
+3. **Provider Credentials**: API credentials for your bare metal provider
+4. **SSH Access**: SSH key pair for server access
+
+<Warning>
+  For Hetzner servers, make sure the instance has at least one "One additional subnet /29" ordered and "Ubuntu 24.04 LTS base" is installed.
+</Warning>
+
+## Environment Configuration
+
+### Required Environment Variables
+
+Set these environment variables in your `.env` file:
+
+<CodeGroup>
+```ruby .env.rb (Development)
+ENV["HETZNER_USER"] ||= "your-hetzner-account-id"
+ENV["HETZNER_PASSWORD"] ||= "your-hetzner-password"
+ENV["HETZNER_SSH_PUBLIC_KEY"] ||= "ssh-ed25519 AAAA..."
+ENV["HETZNER_SSH_PRIVATE_KEY"] ||= "-----BEGIN OPENSSH PRIVATE KEY-----\n..."
+ENV["OPERATOR_SSH_PUBLIC_KEYS"] ||= "ssh-ed25519 AAAA...\nssh-rsa AAAA..."
+```
+
+```bash .env (Docker)
+HETZNER_USER=your-hetzner-account-id
+HETZNER_PASSWORD=your-hetzner-password
+HETZNER_SSH_PUBLIC_KEY=ssh-ed25519 AAAA...
+HETZNER_SSH_PRIVATE_KEY=-----BEGIN OPENSSH PRIVATE KEY-----
+...
+```
+</CodeGroup>
+
+### Getting Hetzner Credentials
+
+To obtain Hetzner API credentials:
+
+1. Visit [Hetzner Robot API Documentation](https://robot.hetzner.com/doc/webservice/en.html#preface)
+2. Create a webservice user following the instructions
+3. Use the credentials as `HETZNER_USER` and `HETZNER_PASSWORD`
+4. The SSH key should be the one you set when you created the robot server
+
+## Cloudifying with Docker
+
+If you're running Ubicloud via Docker Compose:
+
+<Steps>
+  <Step title="Update Environment Variables">
+    Edit the `.env` file in your `demo/` directory with your Hetzner credentials:
+    
+    ```bash
+    HETZNER_USER=your-account-id
+    HETZNER_PASSWORD=your-password
+    HETZNER_SSH_PUBLIC_KEY=your-public-key
+    HETZNER_SSH_PRIVATE_KEY=your-private-key
+    ```
+  </Step>
+
+  <Step title="Run Cloudification Script">
+    Execute the cloudify script from inside the container:
+    
+    ```bash
+    docker exec -it ubicloud-app ./demo/cloudify_server
+    ```
+  </Step>
+
+  <Step title="Enter Server Details">
+    The script will prompt you for:
+    - Host IP address or hostname
+    - Host identifier (server ID)
+    - Provider and location selection
+    
+    ```
+    Enter host IP address: 195.201.123.45
+    Enter host identifier [default: ]: server-123456
+    
+    1. hetzner fsn1 (Falkenstein, DE)
+    2. hetzner hel1 (Helsinki, FI)
+    
+    Select provider and location [default: 1]: 1
+    ```
+  </Step>
+
+  <Step title="Wait for Completion">
+    The script will monitor the cloudification process, showing state changes:
+    
+    ```
+    Cloudifying '195.201.123.45' server for 'hetzner fsn1 (Falkenstein, DE)'
+    
+    Waiting for server to be cloudified
+    2026-02-28 10:30:00 state: bootstrap_rhizome
+    2026-02-28 10:31:15 state: prep_host
+    2026-02-28 10:35:42 state: install_host_packages
+    2026-02-28 10:40:18 state: wait
+    
+    Your server is cloudified now. You can create virtual machines at
+    'hetzner fsn1 (Falkenstein, DE)' in the cloud dashboard.
+    ```
+    
+    The process typically takes 10-30 minutes.
+  </Step>
+</Steps>
+
+<Warning>
+  If cloudification fails to complete in 30 minutes, check:
+  - The hostname/IP address is correct and accessible
+  - The SSH key has access to the server
+  - Ubuntu 24.04 LTS is installed
+  - Network connectivity from your control plane to the server
+</Warning>
+
+## Cloudifying with Development Setup
+
+If you're running from source:
+
+<Steps>
+  <Step title="Configure Environment">
+    Add Hetzner credentials to your `.env.rb` file:
+    
+    ```ruby
+    ENV["HETZNER_USER"] ||= "your-account-id"
+    ENV["HETZNER_PASSWORD"] ||= "your-password"
+    ENV["HETZNER_SSH_PUBLIC_KEY"] ||= "ssh-ed25519 AAAA..."
+    ENV["HETZNER_SSH_PRIVATE_KEY"] ||= "-----BEGIN OPENSSH PRIVATE KEY-----\n..."
+    ENV["OPERATOR_SSH_PUBLIC_KEYS"] ||= "ssh-ed25519 AAAA..."
+    ```
+  </Step>
+
+  <Step title="Start Respirate Process">
+    In terminal 1, start the respirate background process:
+    
+    ```bash
+    ./bin/respirate
+    ```
+  </Step>
+
+  <Step title="Connect to REPL Console">
+    In terminal 2, open the Ruby REPL:
+    
+    ```bash
+    ./bin/pry
+    ```
+  </Step>
+
+  <Step title="Start Cloudification">
+    Run the following Ruby code in the REPL:
+    
+    ```ruby
+    VM_HOST_IP = "195.201.123.45"
+    VM_HOST_ID = "server-123456"
+    default_boot_images = ["ubuntu-noble", "ubuntu-jammy", "debian-12", "almalinux-9"]
+    
+    st = Prog::Vm::HostNexus.assemble(
+      VM_HOST_IP,
+      provider_name: "hetzner",
+      location_id: Location::HETZNER_FSN1_ID,
+      server_identifier: VM_HOST_ID,
+      default_boot_images: default_boot_images
+    )
+    vmh = st.subject
+    ```
+  </Step>
+
+  <Step title="Monitor Progress">
+    Watch the cloudification process:
+    
+    ```ruby
+    while true
+      lbl = vmh.strand.reload.label
+      puts lbl
+      break if lbl == "wait"
+      sleep 2
+    end
+    ```
+    
+    When the strand reaches the "wait" state, your server is cloudified and ready to use.
+  </Step>
+</Steps>
+
+## Post-Cloudification
+
+### Accessing the Cloud Console
+
+Once cloudified, access the web console at `http://localhost:3000` (or your configured `BASE_URL`) to:
+
+- Create virtual machines
+- Configure networking
+- Manage storage volumes
+- Set up firewalls
+
+### IPv6 Connectivity
+
+Ubicloud assigns IPv6 addresses to VMs by default. If your ISP doesn't support IPv6:
+
+- Use a VPN service like Mullvad
+- Configure a tunnel broker like [Hurricane Electric's tunnelbroker.net](https://tunnelbroker.net/)
+- Lease and configure IPv4 addresses from your provider
+
+### Default Boot Images
+
+Cloudified servers support these boot images by default:
+
+- `ubuntu-noble` (Ubuntu 24.04 LTS)
+- `ubuntu-jammy` (Ubuntu 22.04 LTS)
+- `debian-12` (Debian 12)
+- `almalinux-9` (AlmaLinux 9)
+
+## Troubleshooting
+
+### Connection Issues
+
+If cloudification fails with connection errors:
+
+```bash
+# Verify SSH access
+ssh -i /path/to/private-key root@server-ip
+
+# Check Ubuntu version
+lsb_release -a
+```
+
+### Environment Variables Not Set
+
+If you see this error:
+
+```
+Please set the following variables in the .env file and re-run docker-compose up:
+HETZNER_USER
+HETZNER_PASSWORD
+HETZNER_SSH_PUBLIC_KEY
+HETZNER_SSH_PRIVATE_KEY
+```
+
+Ensure all required variables are set in your `.env` file and restart the containers:
+
+```bash
+docker-compose -f demo/docker-compose.yml down
+docker-compose -f demo/docker-compose.yml up
+```
+
+### Timeout Errors
+
+If cloudification times out after 30 minutes:
+
+1. Check the last state and server ID from the error message
+2. Verify network connectivity
+3. Ensure the correct SSH key is configured
+4. Ask for help on the [GitHub discussions page](https://github.com/ubicloud/ubicloud/discussions)
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Supported Providers" icon="building" href="/self-hosting/providers">
+    Learn about other supported providers
+  </Card>
+  <Card title="Development Setup" icon="code" href="/guides/development-setup">
+    Set up a development environment
+  </Card>
+</CardGroup>

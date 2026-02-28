@@ -1,0 +1,46 @@
+---
+title: "Delete Kubernetes Cluster"
+api: "DELETE /project/{project_id}/location/{location}/kubernetes-cluster/{kubernetes_cluster_reference}"
+description: "Delete a Kubernetes cluster"
+---
+
+## Path Parameters
+
+<ParamField path="project_id" type="string" required>
+  ID of the project
+  
+  **Pattern:** `^pj[0-9a-hj-km-np-tv-z]{24}$`
+  
+  **Example:** `pjkkmx0f2vke4h36nk9cm8v8q0`
+</ParamField>
+
+<ParamField path="location" type="string" required>
+  The Ubicloud location/region
+  
+  **Example:** `eu-central-h1`
+</ParamField>
+
+<ParamField path="kubernetes_cluster_reference" type="string" required>
+  Kubernetes cluster ID or name
+  
+  **Example (ID):** `kcqxhqbg86sj0ng5e9ck5n191z`
+  
+  **Example (name):** `kubernetes-cluster-name`
+</ParamField>
+
+## Response
+
+Returns a `204 No Content` status code on successful deletion.
+
+<RequestExample>
+```bash cURL
+curl -X DELETE "https://api.ubicloud.com/project/{project_id}/location/eu-central-h1/kubernetes-cluster/my-k8s-cluster" \
+  -H "Authorization: Bearer $API_KEY"
+```
+</RequestExample>
+
+<ResponseExample>
+```text 204
+No Content
+```
+</ResponseExample>

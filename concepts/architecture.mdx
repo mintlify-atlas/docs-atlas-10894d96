@@ -1,0 +1,232 @@
+---
+title: System Architecture
+description: Understanding Ubicloud's control plane and data plane architecture
+---
+
+## Overview
+
+Ubicloud (codename: Clover) follows a proven cloud architecture pattern: a **control plane** manages a **data plane**, where the data plane leverages open source software to provide infrastructure services.
+
+<Info>
+Ubicloud is built as a Ruby application that connects to PostgreSQL, using the battle-tested Roda-Sequel stack for reliability and simplicity.
+</Info>
+
+## Architecture Diagram
+
+```mermaid
+graph TB
+    subgraph "Control Plane"
+        WebConsole[Web Console<br/>Roda + Tailwind CSS]
+        API[REST API<br/>Roda Framework]
+        DB[(PostgreSQL<br/>Database)]
+        Respirate[Background Jobs<br/>Respirate/Strand]
+        WebConsole --> API
+        API --> DB
+        Respirate --> DB
+    end
+    
+    subgraph "Data Plane"
+        SSH[SSH Communication<br/>net-ssh]
+        Host1[Bare Metal Host 1]
+        Host2[Bare Metal Host 2]
+        HostN[Bare Metal Host N]
+        
+        subgraph "Host Components"
+            CH[Cloud Hypervisor<br/>VMM]
+            SPDK[SPDK Storage]
+            Network[IPsec Networking]
+            NFTables[nftables Firewall]
+        end
+    end
+    
+    API -.SSH.-> SSH
+    Respirate -.SSH.-> SSH
+    SSH --> Host1
+    SSH --> Host2
+    SSH --> HostN
+    
+    Host1 --> CH
+    Host1 --> SPDK
+    Host1 --> Network
+    Host1 --> NFTables
+```
+
+## Technology Stack
+
+Ubicloud is organized based on the [Roda-Sequel Stack](https://github.com/jeremyevans/roda-sequel-stack), with several modifications for cloud infrastructure management.
+
+### Core Technologies
+
+<CardGroup cols={2}>
+  <Card title="Roda" icon="route">
+    HTTP request handling framework - lightweight and flexible for routing web requests and API endpoints
+  </Card>
+  
+  <Card title="Sequel" icon="database">
+    Database ORM for PostgreSQL queries - provides a clean DSL for database operations
+  </Card>
+  
+  <Card title="Rodauth" icon="shield">
+    Web authentication system - manages user sessions, multi-factor auth, and account security
+  </Card>
+  
+  <Card title="net-ssh" icon="terminal">
+    SSH communication library - enables secure command execution on data plane hosts
+  </Card>
+</CardGroup>
+
+### Data Plane Technologies
+
+| Component | Technology | Purpose |
+|-----------|-----------|----------|
+| **Virtual Machine Monitor** | [Cloud Hypervisor](https://github.com/cloud-hypervisor/cloud-hypervisor) | Lightweight KVM-based VMM for running VMs |
+| **Block Storage** | [SPDK](https://spdk.io) | Storage Performance Development Kit for high-performance virtualized storage |
+| **Networking** | IPsec Tunnels | Encrypted private networking with dual-stack IPv4/IPv6 |
+| **Firewalls & Load Balancers** | Linux nftables | High-performance packet filtering and forwarding |
+| **Isolation** | Linux Namespaces | Additional security isolation for each VMM instance |
+
+## Control Plane Components
+
+### Database Layer
+
+Ubicloud uses PostgreSQL as its single source of truth. All resources, state, and metadata are stored in the database:
+
+- **Models** (model/*.rb) - Sequel ORM models representing cloud resources
+- **Migrations** - Schema changes tracked in version control
+- **JSONB Columns** - Flexible schema for configuration data
+
+### Web Layer
+
+The web console and API are served by the same Roda application:
+
+- **Web Console** - Server-side rendered with Tailwind CSS and jQuery
+- **API Endpoints** - RESTful API for programmatic access
+- **Authentication** - Rodauth handles sessions, MFA, and OAuth/OIDC
+
+### Background Job System
+
+Ubicloud uses the **Strand model** for background job orchestration (see [Strand documentation](/concepts/control-plane#the-strand-model) for details):
+
+```ruby
+# Example: Creating a VM triggers a Strand
+Strand.create(
+  prog: "Vm::Metal::Nexus",
+  label: "start",
+  stack: [{"storage_volumes" => [...], ...}]
+)
+```
+
+<Note>
+The Strand model is a lightweight, database-driven job system that uses PostgreSQL for coordination, eliminating the need for external message queues.
+</Note>
+
+## Data Plane Architecture
+
+### SSH-Based Communication
+
+The control plane communicates with data plane hosts exclusively via SSH:
+
+- **Secure** - Uses Ed25519 keys for authentication
+- **Stateless** - No agents running on hosts
+- **Direct** - Commands executed via SSH sessions
+
+```ruby
+# From model/vm_host.rb and prog/vm/host_nexus.rb
+sshable.cmd("sudo host/bin/reboot-host :last_boot_id", last_boot_id:)
+```
+
+### Host Cloudification
+
+Bare metal servers are "cloudified" through the `Prog::Vm::HostNexus` workflow:
+
+1. **SSH Setup** - Install control plane SSH keys
+2. **Bootstrap Rhizome** - Install Ubicloud's host agent code
+3. **Learn Hardware** - Discover CPU, memory, storage, network capabilities
+4. **Install Components** - Set up SPDK, hugepages, nftables, monitoring
+5. **Download Boot Images** - Cache OS images for VMs
+6. **Activate** - Mark host as ready for VM allocation
+
+### VM Lifecycle
+
+When a VM is created (via `Prog::Vm::Nexus.assemble`):
+
+1. Database records created (Vm, Nic, VmStorageVolume)
+2. Strand created to orchestrate provisioning
+3. Host allocated based on capacity and location
+4. Storage volumes provisioned via SPDK
+5. Networking configured with IPsec tunnels
+6. Cloud Hypervisor started in isolated namespace
+7. VM boots and reports ready state
+
+## Design Principles
+
+### Simplicity Over Flexibility
+
+Unlike OpenStack which offers 10+ hypervisors and storage backends, Ubicloud takes an opinionated approach:
+
+- **One VMM**: Cloud Hypervisor
+- **One Storage**: SPDK (or VhostBlockBackend)
+- **One Network**: IPsec with nftables
+
+This reduces complexity and maintenance burden while still providing enterprise features.
+
+### Multi-Tenancy First
+
+Ubicloud is designed for multi-tenancy from day one:
+
+- Encryption at rest and in transit
+- Network isolation via namespaces
+- Resource quotas and billing
+- Secrets rotation
+
+### Database-Driven State
+
+All state lives in PostgreSQL:
+
+- No external caches or queues
+- ACID transactions for consistency
+- Simple disaster recovery (backup the database)
+- Easy debugging (query the database)
+
+## Code Organization
+
+The source code is organized into logical directories:
+
+```
+source/
+├── model/          # Sequel models (database layer)
+│   ├── vm.rb
+│   ├── vm_host.rb
+│   ├── project.rb
+│   ├── location.rb
+│   └── strand.rb   # Background job model
+├── prog/           # Programs (business logic)
+│   ├── base.rb     # Base class for all programs
+│   ├── vm/
+│   │   ├── nexus.rb       # VM provisioning
+│   │   └── host_nexus.rb  # Host management
+│   └── ...
+├── routes/         # Roda HTTP routes
+├── migrate/        # Database migrations
+└── lib/            # Supporting libraries
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Control Plane Details" icon="server" href="/concepts/control-plane">
+    Learn about the Strand model, Ruby internals, and background job orchestration
+  </Card>
+  
+  <Card title="Projects" icon="folder" href="/concepts/projects">
+    Understand how resources are organized into projects for multi-tenancy
+  </Card>
+  
+  <Card title="Locations" icon="map-pin" href="/concepts/locations">
+    Explore how Ubicloud manages different regions and bare metal providers
+  </Card>
+  
+  <Card title="Developer Setup" icon="code" href="/developers">
+    Set up your local development environment to contribute
+  </Card>
+</CardGroup>

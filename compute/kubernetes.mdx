@@ -1,0 +1,553 @@
+---
+title: Kubernetes Clusters
+description: Deploy and manage managed Kubernetes clusters on Ubicloud
+---
+
+## Overview
+
+Ubicloud provides managed Kubernetes clusters that run on bare metal infrastructure, offering cost-effective container orchestration with full Kubernetes compatibility. Clusters are deployed across multiple control plane nodes for high availability.
+
+## Kubernetes Versions
+
+Supported Kubernetes versions:
+- **v1.34** (latest)
+- **v1.33**
+
+Clusters can be upgraded between minor versions with zero downtime.
+
+## Cluster Architecture
+
+### Control Plane
+
+Each cluster includes multiple control plane nodes for high availability:
+
+<ParamField path="cp_node_count" type="integer" default="3">
+  Number of control plane nodes (must be odd number: 1, 3, 5, etc.)
+  
+  - 1 node: Development/testing only
+  - 3 nodes: Production (recommended)
+  - 5+ nodes: High availability production
+</ParamField>
+
+Control plane nodes run:
+- **kube-apiserver**: Kubernetes API endpoint
+- **etcd**: Distributed key-value store
+- **kube-controller-manager**: Cluster controllers
+- **kube-scheduler**: Pod scheduling
+
+### Worker Nodes
+
+Worker nodes run application workloads in node pools:
+
+<ParamField path="nodepools" type="array">
+  Collection of worker node pools, each with:
+  - `node_count`: Number of nodes in the pool
+  - `node_size`: VM size for workers (e.g., standard-2, standard-4)
+  - `target_node_storage_size_gib`: Storage per node
+</ParamField>
+
+### Load Balancers
+
+Each cluster includes two managed load balancers:
+
+1. **API Server Load Balancer**: Routes traffic to kube-apiserver (port 443 → 6443)
+2. **Services Load Balancer**: Routes traffic to Kubernetes LoadBalancer services
+
+Both use hash-based algorithm for session affinity.
+
+## Creating a Kubernetes Cluster
+
+<Steps>
+  <Step title="Choose location and name">
+    Clusters are created in supported locations: `hetzner-fsn1`, `leaseweb-wdc02`
+  </Step>
+  
+  <Step title="Configure control plane">
+    Select number of control plane nodes (1, 3, or 5)
+  </Step>
+  
+  <Step title="Configure worker nodes">
+    Set initial worker node count and size
+  </Step>
+  
+  <Step title="Deploy cluster">
+    Cluster is provisioned with etcd, control plane, and worker nodes
+  </Step>
+</Steps>
+
+### Using the CLI
+
+<CodeGroup>
+```bash Create cluster with defaults
+ubi kc eu-central-h1/my-cluster create
+```
+
+```bash Create cluster with custom settings
+ubi kc eu-central-h1/my-cluster create \
+  --version=v1.34 \
+  --cp-node-count=3 \
+  --worker-node-count=3 \
+  --worker-size=standard-4
+```
+
+```bash Create single-node development cluster
+ubi kc eu-central-h1/dev-cluster create \
+  --cp-node-count=1 \
+  --worker-node-count=1 \
+  --worker-size=standard-2
+```
+
+```bash Create production cluster
+ubi kc eu-central-h1/prod-cluster create \
+  --version=v1.34 \
+  --cp-node-count=3 \
+  --worker-node-count=5 \
+  --worker-size=standard-8
+```
+</CodeGroup>
+
+### Using the API
+
+<CodeGroup>
+```bash Create cluster
+curl -X POST https://api.ubicloud.com/project/prj123/location/eu-central-h1/kubernetes-cluster/my-cluster \
+  -H "Authorization: Bearer $UBICLOUD_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "version": "v1.34",
+    "cp_nodes": 3,
+    "worker_nodes": 3,
+    "worker_size": "standard-4"
+  }'
+```
+
+```bash Get cluster details
+curl -X GET https://api.ubicloud.com/project/prj123/location/eu-central-h1/kubernetes-cluster/my-cluster \
+  -H "Authorization: Bearer $UBICLOUD_API_TOKEN"
+```
+
+```bash List clusters
+curl -X GET https://api.ubicloud.com/project/prj123/location/eu-central-h1/kubernetes-cluster \
+  -H "Authorization: Bearer $UBICLOUD_API_TOKEN"
+```
+
+```bash Delete cluster
+curl -X DELETE https://api.ubicloud.com/project/prj123/location/eu-central-h1/kubernetes-cluster/my-cluster \
+  -H "Authorization: Bearer $UBICLOUD_API_TOKEN"
+```
+</CodeGroup>
+
+## Cluster Management
+
+### Viewing Cluster Details
+
+<CodeGroup>
+```bash Show all cluster information
+ubi kc eu-central-h1/my-cluster show
+```
+
+```bash Show specific fields
+ubi kc eu-central-h1/my-cluster show \
+  --fields=id,name,location,display-state,version
+```
+
+```bash Show with nodepool details
+ubi kc eu-central-h1/my-cluster show \
+  --nodepool-fields=name,node-count,node-size
+```
+
+```bash Show with VM details
+ubi kc eu-central-h1/my-cluster show \
+  --vm-fields=name,state,ip6,ip4
+```
+</CodeGroup>
+
+Available fields:
+- `id` - Cluster unique identifier
+- `name` - Cluster name
+- `location` - Deployment location
+- `display-state` - Current state (creating, running, deleting)
+- `cp-node-count` - Number of control plane nodes
+- `node-size` - Worker node VM size
+- `version` - Kubernetes version
+- `nodepools` - Worker node pools
+- `cp-vms` - Control plane VMs
+
+### Getting Kubeconfig
+
+<CodeGroup>
+```bash Download kubeconfig via CLI
+ubi kc eu-central-h1/my-cluster kubeconfig > kubeconfig.yaml
+export KUBECONFIG=$(pwd)/kubeconfig.yaml
+```
+
+```bash Download kubeconfig via API
+curl -X GET https://api.ubicloud.com/project/prj123/location/eu-central-h1/kubernetes-cluster/my-cluster/kubeconfig \
+  -H "Authorization: Bearer $UBICLOUD_API_TOKEN" \
+  -o kubeconfig.yaml
+```
+
+```bash Verify connection
+export KUBECONFIG=kubeconfig.yaml
+kubectl get nodes
+kubectl cluster-info
+```
+</CodeGroup>
+
+The kubeconfig includes:
+- Cluster API endpoint (via load balancer)
+- CA certificate for secure communication
+- RBAC token for authentication
+
+### Scaling Node Pools
+
+<CodeGroup>
+```bash Scale nodepool up
+ubi kc eu-central-h1/my-cluster resize-nodepool my-nodepool --node-count=5
+```
+
+```bash Scale nodepool down
+ubi kc eu-central-h1/my-cluster resize-nodepool my-nodepool --node-count=2
+```
+</CodeGroup>
+
+### API Scaling Example
+
+```bash Resize nodepool via API
+curl -X POST https://api.ubicloud.com/project/prj123/location/eu-central-h1/kubernetes-cluster/my-cluster/nodepool/my-nodepool/resize \
+  -H "Authorization: Bearer $UBICLOUD_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"node_count": 5}'
+```
+
+Scaling considerations:
+- Scaling up validates vCPU quota before adding nodes
+- New nodes are automatically joined to the cluster
+- Scaling down gracefully drains pods before removing nodes
+
+### Renaming Cluster
+
+```bash Rename cluster
+ubi kc eu-central-h1/my-cluster rename --name=new-cluster-name
+```
+
+### Deleting Cluster
+
+```bash Delete cluster
+ubi kc eu-central-h1/my-cluster destroy
+```
+
+Deletion process:
+1. All worker nodes are removed
+2. Control plane nodes are deleted
+3. Load balancers are destroyed
+4. Private subnet is cleaned up (if not used by other resources)
+5. Associated firewalls are removed
+
+## Networking
+
+### Private Subnet
+
+Each cluster is deployed in a dedicated private subnet:
+- `/16` IPv4 range for cluster communication
+- Isolated from other projects
+- Encrypted IPsec tunnels between nodes
+
+### Firewalls
+
+Two internal firewalls protect the cluster:
+
+**Control Plane Firewall** (`{cluster_ubid}-cp-vm-firewall`):
+- Port 22: SSH from control plane outbound CIDRs
+- Port 443: HTTPS to internet (0.0.0.0/0, ::/0)
+- Port 10250: Kubelet API from subnet
+
+**Worker Node Firewall** (`{cluster_ubid}-worker-vm-firewall`):
+- Port 22: SSH from control plane outbound CIDRs
+- Port 10250: Kubelet API from subnet
+
+### Load Balancer Configuration
+
+**API Server Load Balancer**:
+- Name: `{cluster_ubid}-apiserver`
+- Source port: 443
+- Destination port: 6443
+- Health check: `/healthz` (TCP)
+- Algorithm: hash_based
+- Custom hostname: `{cluster_name}-apiserver-{ubid_suffix}.{dns_zone}`
+
+**Services Load Balancer**:
+- Name: `{cluster_ubid}-services`
+- Ports: Dynamically managed based on Kubernetes LoadBalancer services
+- Health check: `/` (TCP)
+- Algorithm: hash_based
+- Wildcard DNS: `*.{hostname}` CNAME to hostname
+
+## Storage (UbiCSI)
+
+Ubicloud clusters include UbiCSI, a custom CSI driver for persistent storage:
+
+### Features
+
+- **Dynamic Provisioning**: Automatic PV creation
+- **Encryption**: Encrypted volumes by default
+- **Migration**: Automatic volume migration across nodes
+- **Health Monitoring**: Stuck PV migration detection
+
+### Using Persistent Volumes
+
+```yaml Create PVC
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: my-storage
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: ubicsi
+  resources:
+    requests:
+      storage: 10Gi
+```
+
+```yaml Use in Pod
+apiVersion: v1
+kind: Pod
+metadata:
+  name: my-app
+spec:
+  containers:
+  - name: app
+    image: nginx
+    volumeMounts:
+    - name: storage
+      mountPath: /data
+  volumes:
+  - name: storage
+    persistentVolumeClaim:
+      claimName: my-storage
+```
+
+UbiCSI handles:
+- Volume attachment to nodes
+- Encryption key management
+- Migration when pods move between nodes
+- Storage quotas and limits
+
+## Cluster Services
+
+### Metrics Server
+
+Automatically installed for resource metrics:
+
+```bash View node metrics
+kubectl top nodes
+```
+
+```bash View pod metrics
+kubectl top pods -A
+```
+
+### CoreDNS
+
+Internal DNS with automatic node hostname resolution:
+
+- Cluster DNS: `10.96.0.10`
+- Node hostnames: `{node_name}` resolves to node IP
+- Pod DNS: Standard Kubernetes DNS resolution
+
+Node hostnames are automatically synchronized to CoreDNS ConfigMap.
+
+### Kubernetes Dashboard (Optional)
+
+Install Kubernetes Dashboard:
+
+```bash Install dashboard
+kubectl apply -f https://raw.githubusercontent.com/kubernetes/dashboard/v2.7.0/aio/deploy/recommended.yaml
+```
+
+```bash Access dashboard
+kubectl proxy
+# Visit http://localhost:8001/api/v1/namespaces/kubernetes-dashboard/services/https:kubernetes-dashboard:/proxy/
+```
+
+## Cluster Upgrades
+
+Upgrade clusters to new Kubernetes versions with zero downtime:
+
+### Upgrade Process
+
+<Steps>
+  <Step title="Update cluster version">
+    Set new target version in cluster configuration
+  </Step>
+  
+  <Step title="Upgrade control plane nodes">
+    Control plane nodes are upgraded one at a time
+  </Step>
+  
+  <Step title="Upgrade worker nodes">
+    Worker nodes are upgraded with rolling strategy
+  </Step>
+  
+  <Step title="Verify cluster health">
+    Ensure all nodes are running new version
+  </Step>
+</Steps>
+
+Upgrades are triggered automatically when:
+- Cluster version is updated
+- Node minor version is one version behind cluster version
+
+### Version Compatibility
+
+- Control plane can be 1 minor version ahead of workers
+- Workers must be upgraded within one version of control plane
+- etcd backups are taken before upgrades
+
+## Health Monitoring
+
+Ubicloud continuously monitors cluster health:
+
+### Service Synchronization
+
+Kubernetes LoadBalancer services are automatically synchronized:
+- Service ports are added to services load balancer
+- Service VMs are added as backend targets
+- Changes trigger automatic updates
+
+### Persistent Volume Monitoring
+
+Stuck PV migrations are detected:
+- PVs with ≥3 migration retry attempts
+- Automatic alerting via PageNexus
+- Manual intervention may be required
+
+### External Connectivity
+
+Optional external connectivity health checks:
+- Configured via `connectivity_check_target`
+- Tests connection from worker nodes
+- Runs every 2 minutes
+
+## etcd Backup
+
+Automatic etcd backups for disaster recovery:
+
+- Scheduled periodic backups
+- Stored separately from cluster
+- Used for cluster restoration
+- Managed by EtcdBackupNexus
+
+## Worker Node Management
+
+### SSH Access
+
+Worker nodes are configured with SSH mesh:
+
+- Each worker can SSH to other workers
+- Shared SSH keys across worker pool
+- Required for distributed operations
+
+### Node Provisioning
+
+New worker nodes are automatically:
+1. Created as VMs
+2. Joined to the cluster
+3. Configured with networking
+4. Registered with load balancers
+5. Made available for pod scheduling
+
+### Node Retirement
+
+Nodes are gracefully removed:
+1. Marked for retirement
+2. Pods are drained
+3. Node is removed from cluster
+4. VM is deleted
+5. Load balancer entries are removed
+
+## Best Practices
+
+1. **Use 3 control plane nodes**: Ensures high availability and quorum
+2. **Size workers appropriately**: Start with standard-4 or larger for production
+3. **Enable external connectivity monitoring**: Set `connectivity_check_target` for production clusters
+4. **Monitor PV migrations**: Watch for stuck PV migration alerts
+5. **Regular upgrades**: Keep clusters on supported Kubernetes versions
+6. **Use node pools**: Organize workers by workload type
+7. **Plan capacity**: Account for vCPU quotas when scaling
+8. **Backup considerations**: etcd backups are automatic but plan for application data
+
+## Troubleshooting
+
+### Cluster stuck in creating state
+
+- Check control plane node status
+- Verify load balancer endpoints are healthy
+- Ensure minimum 1 functional control plane node exists
+- Review cluster logs for errors
+
+### Cannot connect to cluster
+
+- Verify kubeconfig is correct
+- Check API server load balancer is running
+- Ensure control plane nodes are healthy
+- Test network connectivity to load balancer IP
+
+### Node not joining cluster
+
+- Check node VM is running
+- Verify networking between nodes
+- Review kubelet logs on the node
+- Check firewall rules allow port 10250
+
+### Pods not scheduling
+
+- Check node resources: `kubectl top nodes`
+- Verify nodes are Ready: `kubectl get nodes`
+- Check pod resource requests
+- Review scheduler logs
+
+### PV stuck in migration
+
+- Check UbiCSI pod logs: `kubectl logs -n ubicsi -l app=ubicsi-nodeplugin`
+- Verify storage backend is healthy
+- Check migration retry count annotation
+- Contact support if ≥3 retries
+
+### Service load balancer not working
+
+- Verify services load balancer is running
+- Check service is type LoadBalancer
+- Ensure worker nodes are registered as backends
+- Test connectivity to load balancer IP
+
+## Cluster States
+
+<ParamField path="creating" type="state">
+  Cluster is being provisioned (control plane and workers)
+</ParamField>
+
+<ParamField path="running" type="state">
+  Cluster is operational and ready for workloads
+</ParamField>
+
+<ParamField path="deleting" type="state">
+  Cluster is being deleted
+</ParamField>
+
+Control plane and worker nodes have individual states:
+- `active`: Node is operational
+- `provisioning`: Node is being created
+- `retiring`: Node is being removed
+
+## Billing
+
+Clusters are billed based on:
+
+- **Control Plane vCPUs**: `KubernetesVCpu` billing rate
+- **Control Plane Storage**: `KubernetesStorage` billing rate
+- **Worker vCPUs**: `KubernetesWorkerVCpu` billing rate
+- **Worker Storage**: `KubernetesWorkerStorage` billing rate
+
+Billing records are automatically created and updated as nodes are added or removed.

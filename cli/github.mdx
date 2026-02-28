@@ -1,0 +1,395 @@
+---
+title: 'GitHub Integration Commands'
+description: 'Manage GitHub integration with the Ubicloud CLI'
+icon: 'github'
+---
+
+## Overview
+
+Manage GitHub integration for CI/CD workflows, cache management, and repository access. The GitHub integration allows you to use Ubicloud resources in GitHub Actions and manage GitHub Actions cache.
+
+## Installation Management
+
+### List Installations
+
+List all GitHub App installations:
+
+```bash
+ubi gh installation list
+```
+
+<ParamField path="--no-headers" type="flag">
+  Don't display column headers in output.
+</ParamField>
+
+**Output columns:**
+- `id` - Installation identifier
+- `name` - Installation name
+
+### List Repositories
+
+List repositories for a GitHub installation:
+
+```bash
+ubi gh installation installation-name list-repositories
+```
+
+<ParamField path="installation-name" type="string" required>
+  Name of the GitHub App installation.
+</ParamField>
+
+### Example
+
+```bash
+ubi gh installation my-org list-repositories
+```
+
+## Cache Management
+
+### List Cache Entries
+
+List cache entries for a GitHub repository:
+
+```bash
+ubi gh installation-name/repository-name list-cache-entries
+```
+
+<ParamField path="installation-name/repository-name" type="string" required>
+  GitHub installation and repository name (e.g., `my-org/my-repo`).
+</ParamField>
+
+**Output columns:**
+- `id` - Cache entry ID
+- `size` - Cache size (human-readable)
+- `key` - Cache key
+
+### Example
+
+```bash
+ubi gh my-org/web-app list-cache-entries
+```
+
+### Remove Cache Entry
+
+Delete a specific cache entry:
+
+```bash
+ubi gh installation-name/repository-name remove-cache-entry cache-id
+```
+
+<ParamField path="cache-id" type="string" required>
+  ID of the cache entry to remove.
+</ParamField>
+
+### Example
+
+```bash
+ubi gh my-org/web-app remove-cache-entry cache-123
+```
+
+### Remove All Cache Entries
+
+Delete all cache entries for a repository:
+
+```bash
+ubi gh installation-name/repository-name remove-all-cache-entries
+```
+
+### Example
+
+```bash
+ubi gh my-org/web-app remove-all-cache-entries
+```
+
+<Warning>
+This will permanently delete all cache entries. Build times may increase until caches are rebuilt.
+</Warning>
+
+## Common Workflows
+
+### View Organization Setup
+
+```bash
+# List all installations
+ubi gh installation list
+
+# View repositories for an installation
+ubi gh installation my-org list-repositories
+
+# Check cache for a repository
+ubi gh my-org/web-app list-cache-entries
+```
+
+### Clean Up Old Caches
+
+```bash
+# View current cache
+ubi gh my-org/web-app list-cache-entries
+
+# Remove specific old entries
+ubi gh my-org/web-app remove-cache-entry cache-old-1
+ubi gh my-org/web-app remove-cache-entry cache-old-2
+
+# Or remove all and rebuild
+ubi gh my-org/web-app remove-all-cache-entries
+```
+
+### Debug Cache Issues
+
+```bash
+# Check cache size
+ubi gh my-org/web-app list-cache-entries
+
+# Remove problematic cache
+ubi gh my-org/web-app remove-all-cache-entries
+
+# Trigger workflow to rebuild cache
+gh workflow run build.yml
+```
+
+## GitHub Actions Integration
+
+### Using Ubicloud in Workflows
+
+Integrate Ubicloud CLI in GitHub Actions:
+
+```yaml
+name: Deploy to Ubicloud
+on: [push]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      
+      - name: Install Ubicloud CLI
+        run: |
+          curl -LO https://github.com/ubicloud/cli/releases/latest/download/ubi-linux-amd64
+          chmod +x ubi-linux-amd64
+          sudo mv ubi-linux-amd64 /usr/local/bin/ubi
+      
+      - name: Deploy Application
+        env:
+          UBI_TOKEN: ${{ secrets.UBI_TOKEN }}
+        run: |
+          # Create or update VM
+          ubi vm eu-central-h1/app-server create my-key || true
+          
+          # Deploy code
+          ubi vm eu-central-h1/app-server ssh "cd /app && git pull && ./deploy.sh"
+```
+
+### Manage Cache from Workflows
+
+```yaml
+name: Clear Cache
+on:
+  workflow_dispatch:
+    inputs:
+      repository:
+        description: 'Repository name'
+        required: true
+
+jobs:
+  clear-cache:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install CLI
+        run: |
+          curl -LO https://github.com/ubicloud/cli/releases/latest/download/ubi-linux-amd64
+          chmod +x ubi-linux-amd64
+          sudo mv ubi-linux-amd64 /usr/local/bin/ubi
+      
+      - name: Clear Cache
+        env:
+          UBI_TOKEN: ${{ secrets.UBI_TOKEN }}
+        run: |
+          ubi gh ${{ github.repository_owner }}/${{ inputs.repository }} remove-all-cache-entries
+```
+
+## Best Practices
+
+<AccordionGroup>
+  <Accordion title="Monitor Cache Usage">
+    Regularly check cache sizes:
+    
+    ```bash
+    # Check all repositories
+    for repo in $(ubi gh installation my-org list-repositories | tail -n +2 | awk '{print $1}'); do
+      echo "\nCache for $repo:"
+      ubi gh my-org/$repo list-cache-entries
+    done
+    ```
+    
+    Large caches can indicate:
+    - Inefficient caching strategies
+    - Too many cache keys
+    - Need for cleanup
+  </Accordion>
+
+  <Accordion title="Clean Up Stale Caches">
+    Remove old or unused caches:
+    
+    ```bash
+    # After major refactoring
+    ubi gh my-org/web-app remove-all-cache-entries
+    
+    # After changing dependencies
+    ubi gh my-org/api remove-all-cache-entries
+    ```
+    
+    Clean caches when:
+    - Changing build dependencies
+    - After major refactoring
+    - Troubleshooting build issues
+    - Cache keys change
+  </Accordion>
+
+  <Accordion title="Use Specific Cache Keys">
+    In GitHub Actions, use specific cache keys:
+    
+    ```yaml
+    - name: Cache Dependencies
+      uses: actions/cache@v3
+      with:
+        path: ~/.npm
+        key: ${{ runner.os }}-npm-${{ hashFiles('**/package-lock.json') }}
+        restore-keys: |
+          ${{ runner.os }}-npm-
+    ```
+    
+    This creates manageable caches that can be selectively removed.
+  </Accordion>
+
+  <Accordion title="Automate Cache Management">
+    Set up automated cache cleanup:
+    
+    ```yaml
+    name: Weekly Cache Cleanup
+    on:
+      schedule:
+        - cron: '0 0 * * 0'  # Every Sunday
+    
+    jobs:
+      cleanup:
+        runs-on: ubuntu-latest
+        steps:
+          - name: Install CLI
+            run: |
+              curl -LO https://github.com/ubicloud/cli/releases/latest/download/ubi-linux-amd64
+              chmod +x ubi-linux-amd64
+              sudo mv ubi-linux-amd64 /usr/local/bin/ubi
+          
+          - name: Remove Old Caches
+            env:
+              UBI_TOKEN: ${{ secrets.UBI_TOKEN }}
+            run: |
+              # List and selectively remove old caches
+              ubi gh ${{ github.repository }} list-cache-entries
+    ```
+  </Accordion>
+
+  <Accordion title="Document Cache Strategy">
+    Keep track of cache usage:
+    
+    ```markdown
+    # Cache Strategy
+    
+    ## npm dependencies
+    - Key: `${{ runner.os }}-npm-${{ hashFiles('**/package-lock.json') }}`
+    - Size: ~500MB
+    - Rebuild: When package-lock.json changes
+    
+    ## Build artifacts
+    - Key: `${{ runner.os }}-build-${{ github.sha }}`
+    - Size: ~100MB
+    - Rebuild: Every commit
+    
+    ## Test results
+    - Key: `${{ runner.os }}-test-${{ github.sha }}`
+    - Size: ~50MB
+    - Rebuild: Every commit
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Troubleshooting
+
+### Cannot Access Repository
+
+If you cannot list repositories or caches:
+
+1. Verify installation exists:
+   ```bash
+   ubi gh installation list
+   ```
+
+2. Check repository name format:
+   ```bash
+   # Correct format
+   ubi gh my-org/my-repo list-cache-entries
+   
+   # Wrong
+   ubi gh my-repo list-cache-entries  # Missing org
+   ```
+
+3. Ensure GitHub App is installed for the repository
+
+### Cache Removal Fails
+
+If cache deletion fails:
+
+1. Verify cache ID:
+   ```bash
+   ubi gh my-org/my-repo list-cache-entries
+   ```
+
+2. Use correct cache ID:
+   ```bash
+   ubi gh my-org/my-repo remove-cache-entry cache-123
+   ```
+
+3. Try removing all caches:
+   ```bash
+   ubi gh my-org/my-repo remove-all-cache-entries
+   ```
+
+### Workflows Not Using Ubicloud
+
+If GitHub Actions aren't working with Ubicloud:
+
+1. Verify `UBI_TOKEN` secret is set:
+   - Go to repository Settings → Secrets
+   - Check `UBI_TOKEN` exists
+
+2. Test CLI in workflow:
+   ```yaml
+   - name: Test CLI
+     env:
+       UBI_TOKEN: ${{ secrets.UBI_TOKEN }}
+     run: |
+       ubi vm list
+   ```
+
+3. Check CLI installation:
+   ```yaml
+   - name: Verify CLI
+     run: |
+       which ubi
+       ubi version
+   ```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Virtual Machines" icon="server" href="/cli/vm">
+    Deploy from GitHub Actions
+  </Card>
+  <Card title="Authentication" icon="lock" href="/cli/authentication">
+    Configure CI/CD secrets
+  </Card>
+  <Card title="CLI Overview" icon="terminal" href="/cli/overview">
+    Learn more CLI features
+  </Card>
+</CardGroup>

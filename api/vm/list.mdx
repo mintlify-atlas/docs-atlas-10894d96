@@ -1,0 +1,112 @@
+---
+title: List VMs
+api: GET /project/{project_id}/location/{location}/vm
+---
+
+List all virtual machines in a specific location.
+
+## Path Parameters
+
+<ParamField path="project_id" type="string" required>
+  ID of the project
+  
+  Example: `pjkkmx0f2vke4h36nk9cm8v8q0`
+  
+  Pattern: `^pj[0-9a-hj-km-np-tv-z]{24}$`
+</ParamField>
+
+<ParamField path="location" type="string" required>
+  The Ubicloud location/region
+  
+  Example: `eu-central-h1`
+</ParamField>
+
+## Query Parameters
+
+<ParamField query="start_after" type="string">
+  Pagination - Start after this ID
+</ParamField>
+
+<ParamField query="page_size" type="integer" default="10">
+  Pagination - Page size
+</ParamField>
+
+<ParamField query="order_column" type="string" default="id">
+  Pagination - Order column
+</ParamField>
+
+## Response
+
+<ResponseField name="count" type="integer" required>
+  Total number of VMs
+</ResponseField>
+
+<ResponseField name="items" type="array" required>
+  Array of VM objects
+  
+  <ResponseField name="id" type="string" required>
+    ID of the VM
+    
+    Example: `vmhfy8gff8c67hasb0eez2k1pd`
+    
+    Pattern: `^vm[0-9a-hj-km-np-tv-z]{24}$`
+  </ResponseField>
+  
+  <ResponseField name="name" type="string" required>
+    Name of the VM
+    
+    Example: `my-vm-name`
+  </ResponseField>
+  
+  <ResponseField name="location" type="string" required>
+    Location of the VM
+    
+    Example: `eu-central-h1`
+  </ResponseField>
+  
+  <ResponseField name="size" type="string" required>
+    Size of the underlying VM
+  </ResponseField>
+  
+  <ResponseField name="state" type="string" required>
+    State of the VM
+  </ResponseField>
+  
+  <ResponseField name="storage_size_gib" type="integer" required>
+    Storage size in GiB
+  </ResponseField>
+  
+  <ResponseField name="ip4" type="string" required>
+    IPv4 address (nullable)
+    
+    Format: ipv4
+  </ResponseField>
+  
+  <ResponseField name="ip4_enabled" type="boolean" required>
+    Whether IPv4 is enabled
+  </ResponseField>
+  
+  <ResponseField name="ip6" type="string" required>
+    IPv6 address (nullable)
+    
+    Format: ipv6
+  </ResponseField>
+  
+  <ResponseField name="unix_user" type="string" required>
+    Unix user of the VM
+  </ResponseField>
+</ResponseField>
+
+<CodeGroup>
+```bash cURL
+curl -X GET "https://api.ubicloud.com/project/pjkkmx0f2vke4h36nk9cm8v8q0/location/eu-central-h1/vm" \
+  -H "Authorization: Bearer $UBICLOUD_API_KEY" \
+  -H "Content-Type: application/json"
+```
+
+```bash With Pagination
+curl -X GET "https://api.ubicloud.com/project/pjkkmx0f2vke4h36nk9cm8v8q0/location/eu-central-h1/vm?page_size=20&order_column=name" \
+  -H "Authorization: Bearer $UBICLOUD_API_KEY" \
+  -H "Content-Type: application/json"
+```
+</CodeGroup>

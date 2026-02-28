@@ -1,0 +1,419 @@
+---
+title: 'Private Subnet Commands'
+description: 'Manage private subnets with the Ubicloud CLI'
+icon: 'network-wired'
+---
+
+## Overview
+
+Manage private subnets to create isolated network environments for your resources. Private subnets enable secure communication between VMs, databases, and other services.
+
+## List Private Subnets
+
+List all private subnets in your account:
+
+```bash
+ubi ps list
+```
+
+<ParamField path="--no-headers" type="flag">
+  Don't display column headers in output.
+</ParamField>
+
+## Create a Private Subnet
+
+Create a new private subnet:
+
+```bash
+ubi ps location/ps-name create [options]
+```
+
+### Arguments
+
+<ParamField path="location/ps-name" type="string" required>
+  Location and name for the subnet (e.g., `eu-central-h1/my-subnet`).
+</ParamField>
+
+### Options
+
+<ParamField path="-f, --firewall-id" type="string">
+  Attach to an existing firewall (accepts firewall ID or name).
+</ParamField>
+
+### Examples
+
+<CodeGroup>
+```bash Basic Subnet
+ubi ps eu-central-h1/app-subnet create
+```
+
+```bash With Firewall
+# Create with existing firewall
+ubi ps eu-central-h1/web-subnet create \
+  --firewall-id web-firewall
+```
+</CodeGroup>
+
+## Show Subnet Details
+
+Display detailed information about a private subnet:
+
+```bash
+ubi ps (location/ps-name | ps-id) show [options]
+```
+
+### Options
+
+<ParamField path="-f, --fields" type="string">
+  Comma-separated list of fields to display.
+</ParamField>
+
+### Example
+
+```bash
+ubi ps eu-central-h1/my-subnet show
+```
+
+## Subnet Connections
+
+### Connect Subnets
+
+Connect one private subnet to another for network communication:
+
+```bash
+ubi ps (location/ps-name | ps-id) connect (ps-name | ps-id)
+```
+
+<Note>
+Connecting subnets allows resources in each subnet to communicate with each other.
+</Note>
+
+### Example
+
+```bash
+# Connect app subnet to database subnet
+ubi ps eu-central-h1/app-subnet connect db-subnet
+```
+
+### Disconnect Subnets
+
+Remove connection between private subnets:
+
+```bash
+ubi ps (location/ps-name | ps-id) disconnect (ps-name | ps-id)
+```
+
+### Example
+
+```bash
+# Disconnect subnets
+ubi ps eu-central-h1/app-subnet disconnect db-subnet
+```
+
+## Administrative Commands
+
+### Rename Subnet
+
+Change the subnet name:
+
+```bash
+ubi ps (location/ps-name | ps-id) rename new-name
+```
+
+### Example
+
+```bash
+ubi ps eu-central-h1/old-name rename new-name
+```
+
+### Delete Subnet
+
+Permanently delete a private subnet:
+
+```bash
+ubi ps (location/ps-name | ps-id) destroy
+```
+
+### Example
+
+```bash
+ubi ps eu-central-h1/my-subnet destroy
+```
+
+<Warning>
+You cannot delete a subnet that has resources (VMs, load balancers, etc.) attached. Remove all resources first.
+</Warning>
+
+## Common Network Architectures
+
+### Three-Tier Architecture
+
+Create isolated subnets for web, app, and database tiers:
+
+```bash
+# Create firewalls
+ubi fw eu-central-h1/web-fw create --description "Web tier firewall"
+ubi fw eu-central-h1/app-fw create --description "App tier firewall"
+ubi fw eu-central-h1/db-fw create --description "Database tier firewall"
+
+# Configure web firewall (public access)
+ubi fw eu-central-h1/web-fw add-rule \
+  --start-port 80 --end-port 80 --description "HTTP" 0.0.0.0/0
+ubi fw eu-central-h1/web-fw add-rule \
+  --start-port 443 --end-port 443 --description "HTTPS" 0.0.0.0/0
+
+# Create subnets
+ubi ps eu-central-h1/web-subnet create --firewall-id web-fw
+ubi ps eu-central-h1/app-subnet create --firewall-id app-fw
+ubi ps eu-central-h1/db-subnet create --firewall-id db-fw
+
+# Connect tiers
+ubi ps eu-central-h1/web-subnet connect app-subnet
+ubi ps eu-central-h1/app-subnet connect db-subnet
+
+# Configure app firewall (only from web tier)
+ubi fw eu-central-h1/app-fw add-rule \
+  --description "From web tier" web-subnet
+
+# Configure db firewall (only from app tier)
+ubi fw eu-central-h1/db-fw add-rule \
+  --start-port 5432 --end-port 5432 \
+  --description "PostgreSQL from app" app-subnet
+
+# Deploy resources
+ubi vm eu-central-h1/web-01 create --private-subnet-id web-subnet my-key
+ubi vm eu-central-h1/app-01 create --private-subnet-id app-subnet my-key
+ubi pg eu-central-h1/db-01 create --private-subnet-name db-subnet
+```
+
+### Microservices Architecture
+
+Create connected subnets for different services:
+
+```bash
+# Create subnets for each service
+ubi ps eu-central-h1/api-subnet create
+ubi ps eu-central-h1/auth-subnet create
+ubi ps eu-central-h1/worker-subnet create
+ubi ps eu-central-h1/db-subnet create
+
+# Connect services
+ubi ps eu-central-h1/api-subnet connect auth-subnet
+ubi ps eu-central-h1/api-subnet connect db-subnet
+ubi ps eu-central-h1/worker-subnet connect db-subnet
+ubi ps eu-central-h1/auth-subnet connect db-subnet
+
+# Deploy services
+ubi vm eu-central-h1/api-01 create --private-subnet-id api-subnet my-key
+ubi vm eu-central-h1/auth-01 create --private-subnet-id auth-subnet my-key
+ubi vm eu-central-h1/worker-01 create --private-subnet-id worker-subnet my-key
+ubi pg eu-central-h1/db create --private-subnet-name db-subnet
+```
+
+### Development and Production Isolation
+
+Separate environments in different subnets:
+
+```bash
+# Development environment
+ubi ps eu-central-h1/dev-web create
+ubi ps eu-central-h1/dev-app create
+ubi ps eu-central-h1/dev-db create
+
+ubi ps eu-central-h1/dev-web connect dev-app
+ubi ps eu-central-h1/dev-app connect dev-db
+
+# Production environment
+ubi ps eu-central-h1/prod-web create
+ubi ps eu-central-h1/prod-app create
+ubi ps eu-central-h1/prod-db create
+
+ubi ps eu-central-h1/prod-web connect prod-app
+ubi ps eu-central-h1/prod-app connect prod-db
+
+# Note: dev and prod are NOT connected
+```
+
+## Best Practices
+
+<AccordionGroup>
+  <Accordion title="Plan Your Network Topology">
+    Design your subnet architecture before creating resources:
+    
+    1. **Identify tiers**: web, application, database, etc.
+    2. **Determine connectivity**: which tiers need to communicate
+    3. **Plan firewall rules**: what traffic to allow
+    4. **Consider scalability**: room for growth
+  </Accordion>
+
+  <Accordion title="Use Descriptive Names">
+    Name subnets based on their purpose:
+    
+    ```bash
+    # Good names
+    ubi ps eu-central-h1/prod-web-subnet create
+    ubi ps eu-central-h1/prod-app-subnet create
+    ubi ps eu-central-h1/staging-db-subnet create
+    
+    # Avoid generic names
+    ubi ps eu-central-h1/subnet-1 create  # Bad
+    ```
+  </Accordion>
+
+  <Accordion title="Implement Defense in Depth">
+    Use multiple layers of security:
+    
+    1. **Subnet isolation**: Separate tiers
+    2. **Firewall rules**: Control traffic between subnets
+    3. **Connection management**: Only connect required subnets
+    
+    ```bash
+    # Create isolated subnets
+    ubi ps eu-central-h1/web create --firewall-id web-fw
+    ubi ps eu-central-h1/db create --firewall-id db-fw
+    
+    # Connect only what's needed
+    ubi ps eu-central-h1/web connect db
+    
+    # Configure restrictive firewall
+    ubi fw eu-central-h1/db-fw add-rule \
+      --start-port 5432 --end-port 5432 web
+    ```
+  </Accordion>
+
+  <Accordion title="Separate Environments">
+    Use different subnets for different environments:
+    
+    ```bash
+    # Development
+    ubi ps eu-central-h1/dev-app create
+    
+    # Staging
+    ubi ps us-west-1/staging-app create
+    
+    # Production
+    ubi ps eu-central-h1/prod-app create
+    ```
+    
+    Never connect dev/staging subnets to production.
+  </Accordion>
+
+  <Accordion title="Document Network Layout">
+    Keep track of your network topology:
+    
+    ```bash
+    # List all subnets
+    ubi ps list > network-topology.txt
+    
+    # Document connections
+    echo "Subnet Connections:" >> network-topology.txt
+    ubi ps eu-central-h1/web show >> network-topology.txt
+    ubi ps eu-central-h1/app show >> network-topology.txt
+    ```
+  </Accordion>
+
+  <Accordion title="Use Consistent Naming">
+    Follow a naming convention:
+    
+    ```bash
+    # Pattern: {env}-{tier}-subnet
+    ubi ps eu-central-h1/prod-web-subnet create
+    ubi ps eu-central-h1/prod-app-subnet create
+    ubi ps eu-central-h1/prod-db-subnet create
+    
+    # Or: {location}-{env}-{tier}
+    ubi ps eu-central-h1/euc-prod-web create
+    ubi ps us-west-1/usw-prod-web create
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Troubleshooting
+
+### VMs Cannot Communicate
+
+If resources in different subnets cannot communicate:
+
+1. Verify subnets are connected:
+   ```bash
+   ubi ps eu-central-h1/subnet-1 show
+   ```
+
+2. Connect subnets if needed:
+   ```bash
+   ubi ps eu-central-h1/subnet-1 connect subnet-2
+   ```
+
+3. Check firewall rules:
+   ```bash
+   ubi fw eu-central-h1/my-firewall show
+   ```
+
+4. Add firewall rule to allow traffic:
+   ```bash
+   ubi fw eu-central-h1/my-firewall add-rule subnet-2
+   ```
+
+### Cannot Create Resource in Subnet
+
+If you cannot create a VM or other resource:
+
+1. Verify subnet exists:
+   ```bash
+   ubi ps eu-central-h1/my-subnet show
+   ```
+
+2. Check subnet is in the same location:
+   ```bash
+   # VM and subnet must be in same location
+   ubi vm eu-central-h1/my-vm create \
+     --private-subnet-id eu-central-h1/my-subnet \
+     my-key
+   ```
+
+### Cannot Delete Subnet
+
+If subnet deletion fails:
+
+1. List resources in the subnet:
+   ```bash
+   ubi ps eu-central-h1/my-subnet show
+   ubi vm list  # Check for VMs in this subnet
+   ubi lb list  # Check for load balancers
+   ```
+
+2. Remove all resources:
+   ```bash
+   # Delete VMs
+   ubi vm eu-central-h1/vm-in-subnet destroy
+   
+   # Delete load balancers
+   ubi lb eu-central-h1/lb-in-subnet destroy
+   ```
+
+3. Disconnect from other subnets:
+   ```bash
+   ubi ps eu-central-h1/my-subnet disconnect other-subnet
+   ```
+
+4. Delete subnet:
+   ```bash
+   ubi ps eu-central-h1/my-subnet destroy
+   ```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Firewalls" icon="shield" href="/cli/firewall">
+    Secure your subnets
+  </Card>
+  <Card title="Virtual Machines" icon="server" href="/cli/vm">
+    Deploy VMs in subnets
+  </Card>
+  <Card title="Load Balancers" icon="scale-balanced" href="/cli/load-balancer">
+    Create load balancers in subnets
+  </Card>
+  <Card title="PostgreSQL" icon="database" href="/cli/postgres">
+    Deploy databases in private subnets
+  </Card>
+</CardGroup>

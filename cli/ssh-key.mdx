@@ -1,0 +1,442 @@
+---
+title: 'SSH Key Commands'
+description: 'Manage SSH public keys with the Ubicloud CLI'
+icon: 'key'
+---
+
+## Overview
+
+Register and manage SSH public keys for secure access to virtual machines. Registered keys can be referenced by name when creating VMs, making deployment easier and more secure.
+
+## List SSH Keys
+
+List all registered SSH public keys:
+
+```bash
+ubi sk list
+```
+
+<ParamField path="--no-headers" type="flag">
+  Don't display column headers in output.
+</ParamField>
+
+**Output columns:**
+- `name` - Key name
+- `id` - Unique key identifier
+
+## Register an SSH Key
+
+Register a new SSH public key:
+
+```bash
+ubi sk sk-name create public-key
+```
+
+### Arguments
+
+<ParamField path="sk-name" type="string" required>
+  Name for the SSH key.
+</ParamField>
+
+<ParamField path="public-key" type="string" required>
+  SSH public key content. Must be a valid SSH public key in OpenSSH format.
+  
+  **Supported key types:**
+  - `ssh-ed25519` (recommended)
+  - `ssh-rsa` (2048 bits or more)
+  - `ecdsa-sha2-nistp256`
+  - `ecdsa-sha2-nistp384`
+  - `ecdsa-sha2-nistp521`
+</ParamField>
+
+### Examples
+
+<CodeGroup>
+```bash From File
+# Register key from file
+ubi sk my-laptop create "$(cat ~/.ssh/id_ed25519.pub)"
+```
+
+```bash From authorized_keys
+# Register multiple keys from authorized_keys
+ubi sk team-keys create "$(cat ~/.ssh/authorized_keys)"
+```
+
+```bash Direct Input
+# Paste key directly
+ubi sk work-key create "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleKey user@host"
+```
+
+```bash Different Key Types
+# ED25519 (recommended)
+ubi sk ed-key create "$(cat ~/.ssh/id_ed25519.pub)"
+
+# RSA
+ubi sk rsa-key create "$(cat ~/.ssh/id_rsa.pub)"
+
+# ECDSA
+ubi sk ecdsa-key create "$(cat ~/.ssh/id_ecdsa.pub)"
+```
+</CodeGroup>
+
+## Show Key Details
+
+Display information about a registered SSH key:
+
+```bash
+ubi sk sk-name show [options]
+```
+
+### Options
+
+<ParamField path="-f, --fields" type="string">
+  Comma-separated list of fields to display.
+</ParamField>
+
+### Example
+
+```bash
+ubi sk my-laptop show
+```
+
+## Update SSH Key
+
+Update a registered SSH key:
+
+```bash
+ubi sk sk-name update public-key
+```
+
+### Arguments
+
+<ParamField path="public-key" type="string" required>
+  New SSH public key content.
+</ParamField>
+
+### Example
+
+```bash
+# Update key with new content
+ubi sk my-laptop update "$(cat ~/.ssh/new_id_ed25519.pub)"
+```
+
+<Note>
+Updating a key does not affect existing VMs. They will continue using the old key.
+</Note>
+
+## Rename SSH Key
+
+Change the name of a registered key:
+
+```bash
+ubi sk sk-name rename new-name
+```
+
+### Example
+
+```bash
+ubi sk old-name rename new-name
+```
+
+## Delete SSH Key
+
+Remove a registered SSH key:
+
+```bash
+ubi sk sk-name destroy
+```
+
+### Example
+
+```bash
+ubi sk old-laptop destroy
+```
+
+<Warning>
+Deleting a key does not affect existing VMs. They will continue to accept the deleted key. To revoke access, you must update the VM's authorized_keys file.
+</Warning>
+
+## Using SSH Keys with VMs
+
+### Create VM with Registered Key
+
+Once a key is registered, use its name when creating VMs:
+
+```bash
+# Register key
+ubi sk my-key create "$(cat ~/.ssh/id_ed25519.pub)"
+
+# Create VM using registered key
+ubi vm eu-central-h1/my-vm create my-key
+```
+
+### Create VM with Multiple Keys
+
+Register multiple keys together:
+
+```bash
+# Register team keys
+ubi sk team-keys create "$(cat team-authorized-keys)"
+
+# Create VM with all team keys
+ubi vm eu-central-h1/shared-vm create team-keys
+```
+
+### Benefits of Registered Keys
+
+1. **Simplicity**: Reference by name instead of pasting full keys
+2. **Reusability**: Use same key across multiple VMs
+3. **Team Management**: Share key names with team members
+4. **Consistency**: Ensure same keys are used everywhere
+
+## Key Management Best Practices
+
+<AccordionGroup>
+  <Accordion title="Use ED25519 Keys">
+    ED25519 keys are more secure and shorter:
+    
+    ```bash
+    # Generate ED25519 key
+    ssh-keygen -t ed25519 -C "user@example.com"
+    
+    # Register
+    ubi sk my-key create "$(cat ~/.ssh/id_ed25519.pub)"
+    ```
+    
+    Benefits:
+    - Better security than RSA
+    - Smaller key size
+    - Faster operations
+  </Accordion>
+
+  <Accordion title="Use Descriptive Names">
+    Choose names that indicate purpose or owner:
+    
+    ```bash
+    # Good names
+    ubi sk john-laptop create ...
+    ubi sk ci-cd-pipeline create ...
+    ubi sk admin-team create ...
+    
+    # Avoid generic names
+    ubi sk key1 create ...  # Bad
+    ubi sk mykey create ... # Bad
+    ```
+  </Accordion>
+
+  <Accordion title="Separate Keys by Purpose">
+    Use different keys for different purposes:
+    
+    ```bash
+    # Personal access
+    ubi sk personal-laptop create "$(cat ~/.ssh/id_ed25519.pub)"
+    
+    # CI/CD automation
+    ubi sk github-actions create "$(cat ci-cd-key.pub)"
+    
+    # Emergency access
+    ubi sk emergency-admin create "$(cat emergency-key.pub)"
+    ```
+  </Accordion>
+
+  <Accordion title="Register Team Keys">
+    For shared access, combine keys:
+    
+    ```bash
+    # Collect team keys
+    cat alice.pub bob.pub charlie.pub > team-keys.pub
+    
+    # Register as single entry
+    ubi sk dev-team create "$(cat team-keys.pub)"
+    
+    # Use for shared VMs
+    ubi vm eu-central-h1/shared-dev create dev-team
+    ```
+  </Accordion>
+
+  <Accordion title="Rotate Keys Regularly">
+    Update keys periodically:
+    
+    ```bash
+    # Generate new key
+    ssh-keygen -t ed25519 -f ~/.ssh/new_key
+    
+    # Register new key
+    ubi sk laptop-new create "$(cat ~/.ssh/new_key.pub)"
+    
+    # Create new VMs with new key
+    ubi vm eu-central-h1/new-vm create laptop-new
+    
+    # Update existing VMs
+    ubi vm eu-central-h1/old-vm ssh \
+      "echo '$(cat ~/.ssh/new_key.pub)' >> ~/.ssh/authorized_keys"
+    
+    # After verification, delete old key
+    ubi sk laptop-old destroy
+    ```
+  </Accordion>
+
+  <Accordion title="Never Share Private Keys">
+    Only register public keys:
+    
+    ```bash
+    # Correct - public key (.pub)
+    ubi sk my-key create "$(cat ~/.ssh/id_ed25519.pub)"
+    
+    # WRONG - never use private key
+    ubi sk my-key create "$(cat ~/.ssh/id_ed25519)"  # DANGER!
+    ```
+    
+    Public keys (`.pub` files) can be safely shared. Private keys must remain secret.
+  </Accordion>
+</AccordionGroup>
+
+## SSH Key Workflows
+
+### Initial Setup
+
+```bash
+# 1. Generate SSH key if you don't have one
+ssh-keygen -t ed25519 -C "your-email@example.com"
+
+# 2. Register with Ubicloud
+ubi sk my-key create "$(cat ~/.ssh/id_ed25519.pub)"
+
+# 3. Create VMs using the key
+ubi vm eu-central-h1/vm-01 create my-key
+ubi vm us-west-1/vm-02 create my-key
+
+# 4. Connect to VMs
+ubi vm eu-central-h1/vm-01 ssh
+```
+
+### Team Onboarding
+
+```bash
+# 1. New team member generates key
+ssh-keygen -t ed25519 -C "newmember@example.com"
+
+# 2. They send you their public key
+# (via email, Slack, etc. - public keys are safe to share)
+
+# 3. Add to team keys file
+cat newmember.pub >> team-keys.pub
+
+# 4. Update registered key
+ubi sk team-access update "$(cat team-keys.pub)"
+
+# 5. New VMs automatically include new member
+ubi vm eu-central-h1/new-vm create team-access
+
+# 6. Update existing VMs
+for vm in vm-01 vm-02 vm-03; do
+  ubi vm eu-central-h1/$vm ssh \
+    "echo '$(cat newmember.pub)' >> ~/.ssh/authorized_keys"
+done
+```
+
+### CI/CD Pipeline Setup
+
+```bash
+# 1. Generate dedicated key for CI/CD (no passphrase)
+ssh-keygen -t ed25519 -f ci-cd-key -N ""
+
+# 2. Register public key
+ubi sk ci-cd create "$(cat ci-cd-key.pub)"
+
+# 3. Add private key to CI/CD secrets
+# (GitHub Actions, GitLab CI, etc.)
+
+# 4. Use in pipeline
+# .github/workflows/deploy.yml
+# - name: Deploy
+#   run: |
+#     ubi vm production/app ssh "./deploy.sh"
+```
+
+## Troubleshooting
+
+### Invalid SSH Key Format
+
+If you get an "Invalid SSH public key" error:
+
+1. Verify you're using the public key (`.pub` file):
+   ```bash
+   cat ~/.ssh/id_ed25519.pub
+   # Should start with: ssh-ed25519 AAAA...
+   ```
+
+2. Check key format:
+   ```bash
+   # Correct format:
+   ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample... user@host
+   
+   # Parts:
+   # - Key type: ssh-ed25519
+   # - Key data: AAAAC3Nz...
+   # - Comment: user@host (optional)
+   ```
+
+3. Remove extra whitespace:
+   ```bash
+   ubi sk my-key create "$(cat ~/.ssh/id_ed25519.pub | tr -d '\n')"
+   ```
+
+### Cannot Connect to VM
+
+If SSH connection fails:
+
+1. Verify the correct key was used:
+   ```bash
+   # Check which key was registered
+   ubi sk my-key show
+   ```
+
+2. Try specifying the key explicitly:
+   ```bash
+   ssh -i ~/.ssh/id_ed25519 ubi@vm-ip
+   ```
+
+3. Check SSH key is loaded:
+   ```bash
+   ssh-add -l
+   ```
+
+4. Add key if needed:
+   ```bash
+   ssh-add ~/.ssh/id_ed25519
+   ```
+
+### Key Already Exists
+
+If you try to register a key name that exists:
+
+1. Choose a different name:
+   ```bash
+   ubi sk my-key-new create "$(cat ~/.ssh/id_ed25519.pub)"
+   ```
+
+2. Or update the existing key:
+   ```bash
+   ubi sk my-key update "$(cat ~/.ssh/id_ed25519.pub)"
+   ```
+
+3. Or delete and recreate:
+   ```bash
+   ubi sk my-key destroy
+   ubi sk my-key create "$(cat ~/.ssh/id_ed25519.pub)"
+   ```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Virtual Machines" icon="server" href="/cli/vm">
+    Create VMs with SSH keys
+  </Card>
+  <Card title="Authentication" icon="lock" href="/cli/authentication">
+    Manage API authentication
+  </Card>
+  <Card title="CLI Overview" icon="terminal" href="/cli/overview">
+    Learn more CLI features
+  </Card>
+</CardGroup>

@@ -1,0 +1,495 @@
+---
+title: 'Kubernetes Commands'
+description: 'Manage Kubernetes clusters with the Ubicloud CLI'
+icon: 'dharmachakra'
+---
+
+## Overview
+
+Manage Kubernetes clusters on Ubicloud. The `kc` commands allow you to create, configure, and manage production-ready Kubernetes clusters.
+
+## List Clusters
+
+List all Kubernetes clusters in your account:
+
+```bash
+ubi kc list
+```
+
+<ParamField path="--no-headers" type="flag">
+  Don't display column headers in output.
+</ParamField>
+
+**Output columns:**
+- `location` - Datacenter location
+- `name` - Cluster name
+- `id` - Unique cluster identifier
+
+## Create a Cluster
+
+Create a new Kubernetes cluster:
+
+```bash
+ubi kc location/kc-name create [options]
+```
+
+### Arguments
+
+<ParamField path="location/kc-name" type="string" required>
+  Location and name for the cluster (e.g., `eu-central-h1/my-cluster`).
+</ParamField>
+
+### Options
+
+<ParamField path="-v, --version" type="string" default="1.31">
+  Kubernetes version.
+  
+  **Available versions:**
+  - `1.31` - Latest stable
+  - `1.30`
+  - `1.29`
+</ParamField>
+
+<ParamField path="-c, --cp-node-count" type="integer" default="3">
+  Number of control plane nodes.
+  
+  **Options:**
+  - `1` - Development (single point of failure)
+  - `3` - Production (recommended)
+</ParamField>
+
+<ParamField path="-w, --worker-node-count" type="integer" default="3">
+  Number of worker nodes in the default node pool.
+</ParamField>
+
+<ParamField path="-z, --worker-size" type="string" default="standard-4">
+  Worker node size.
+  
+  **Common sizes:**
+  - `standard-2` - 2 vCPU, 4 GB RAM
+  - `standard-4` - 4 vCPU, 8 GB RAM
+  - `standard-8` - 8 vCPU, 16 GB RAM
+  - `standard-16` - 16 vCPU, 32 GB RAM
+</ParamField>
+
+### Examples
+
+<CodeGroup>
+```bash Basic Cluster
+# Create cluster with defaults
+ubi kc eu-central-h1/my-cluster create
+```
+
+```bash Production Cluster
+# Production-ready cluster
+ubi kc eu-central-h1/prod-cluster create \
+  --version 1.31 \
+  --cp-node-count 3 \
+  --worker-node-count 5 \
+  --worker-size standard-8
+```
+
+```bash Development Cluster
+# Minimal cluster for development
+ubi kc us-west-1/dev-cluster create \
+  --cp-node-count 1 \
+  --worker-node-count 2 \
+  --worker-size standard-2
+```
+
+```bash Large Cluster
+# High-capacity cluster
+ubi kc eu-central-h1/large-cluster create \
+  --worker-node-count 10 \
+  --worker-size standard-16
+```
+</CodeGroup>
+
+## Show Cluster Details
+
+Display detailed information about a cluster:
+
+```bash
+ubi kc (location/kc-name | kc-id) show [options]
+```
+
+### Options
+
+<ParamField path="-f, --fields" type="string">
+  Comma-separated list of fields to display.
+</ParamField>
+
+### Example
+
+```bash
+ubi kc eu-central-h1/my-cluster show
+```
+
+## Get Kubeconfig
+
+Retrieve the kubeconfig file for cluster access:
+
+```bash
+ubi kc (location/kc-name | kc-id) kubeconfig
+```
+
+### Examples
+
+<CodeGroup>
+```bash Save Kubeconfig
+# Save to default location
+ubi kc eu-central-h1/my-cluster kubeconfig > ~/.kube/config
+```
+
+```bash Merge with Existing
+# Add to existing kubeconfig
+KUBECONFIG=~/.kube/config:~/new-config \
+  ubi kc eu-central-h1/my-cluster kubeconfig > ~/new-config
+kubectl config view --flatten > ~/.kube/config
+```
+
+```bash Temporary Use
+# Use without saving
+ubi kc eu-central-h1/my-cluster kubeconfig > /tmp/kubeconfig
+export KUBECONFIG=/tmp/kubeconfig
+kubectl get nodes
+```
+
+```bash Direct Usage
+# Use kubectl directly
+kubectl --kubeconfig <(ubi kc eu-central-h1/my-cluster kubeconfig) get pods
+```
+</CodeGroup>
+
+## Resize Node Pool
+
+Change the number of nodes in a node pool:
+
+```bash
+ubi kc (location/kc-name | kc-id) resize-nodepool (np-name | np-id) node-count
+```
+
+### Arguments
+
+<ParamField path="np-name | np-id" type="string" required>
+  Node pool name or ID.
+</ParamField>
+
+<ParamField path="node-count" type="integer" required>
+  New number of nodes (must be positive).
+</ParamField>
+
+### Examples
+
+<CodeGroup>
+```bash Scale Up
+# Increase workers to 10
+ubi kc eu-central-h1/my-cluster resize-nodepool default 10
+```
+
+```bash Scale Down
+# Reduce workers to 3
+ubi kc eu-central-h1/my-cluster resize-nodepool default 3
+```
+</CodeGroup>
+
+<Note>
+Nodes are added or removed gracefully. Kubernetes will drain pods from nodes being removed.
+</Note>
+
+## Rename Cluster
+
+Change the cluster name:
+
+```bash
+ubi kc (location/kc-name | kc-id) rename new-name
+```
+
+### Example
+
+```bash
+ubi kc eu-central-h1/old-name rename new-name
+```
+
+## Delete Cluster
+
+Permanently delete a Kubernetes cluster:
+
+```bash
+ubi kc (location/kc-name | kc-id) destroy
+```
+
+### Example
+
+```bash
+ubi kc eu-central-h1/my-cluster destroy
+```
+
+<Warning>
+This operation is irreversible. All workloads, data, and configurations will be permanently lost.
+</Warning>
+
+## Using kubectl
+
+Once you have the kubeconfig, use standard kubectl commands:
+
+<CodeGroup>
+```bash Get Cluster Info
+# View cluster information
+kubectl cluster-info
+kubectl get nodes
+```
+
+```bash Deploy Application
+# Create deployment
+kubectl create deployment nginx --image=nginx
+kubectl expose deployment nginx --port=80 --type=LoadBalancer
+```
+
+```bash Check Workloads
+# List resources
+kubectl get pods --all-namespaces
+kubectl get services
+kubectl get deployments
+```
+
+```bash View Logs
+# Check pod logs
+kubectl logs -f deployment/nginx
+```
+</CodeGroup>
+
+## Best Practices
+
+<AccordionGroup>
+  <Accordion title="Production Cluster Setup">
+    For production workloads:
+    
+    1. Use 3 control plane nodes for high availability:
+       ```bash
+       ubi kc eu-central-h1/prod create --cp-node-count 3
+       ```
+    
+    2. Start with at least 3 worker nodes:
+       ```bash
+       --worker-node-count 3
+       ```
+    
+    3. Choose appropriate node sizes based on workload:
+       - Web apps: `standard-4` to `standard-8`
+       - Databases: `standard-16` or higher
+       - Batch processing: `standard-8` to `standard-32`
+  </Accordion>
+
+  <Accordion title="Development Cluster Setup">
+    For development and testing:
+    
+    ```bash
+    ubi kc us-west-1/dev create \
+      --cp-node-count 1 \
+      --worker-node-count 2 \
+      --worker-size standard-2
+    ```
+    
+    This reduces costs while providing full Kubernetes functionality.
+  </Accordion>
+
+  <Accordion title="Manage Multiple Clusters">
+    Use kubectl contexts to switch between clusters:
+    
+    ```bash
+    # Add production cluster
+    ubi kc eu-central-h1/prod kubeconfig > /tmp/prod-config
+    KUBECONFIG=~/.kube/config:/tmp/prod-config kubectl config view --flatten > ~/.kube/config
+    
+    # Add staging cluster
+    ubi kc us-west-1/staging kubeconfig > /tmp/staging-config
+    KUBECONFIG=~/.kube/config:/tmp/staging-config kubectl config view --flatten > ~/.kube/config
+    
+    # Switch contexts
+    kubectl config get-contexts
+    kubectl config use-context prod
+    kubectl config use-context staging
+    ```
+  </Accordion>
+
+  <Accordion title="Scale Based on Demand">
+    Monitor resource usage and scale accordingly:
+    
+    ```bash
+    # Check node resource usage
+    kubectl top nodes
+    
+    # Scale up if needed
+    ubi kc eu-central-h1/prod resize-nodepool default 8
+    
+    # Scale down during low traffic
+    ubi kc eu-central-h1/prod resize-nodepool default 5
+    ```
+  </Accordion>
+
+  <Accordion title="Regular Updates">
+    Keep Kubernetes version up to date:
+    
+    1. Test upgrades in development first
+    2. Schedule upgrades during maintenance windows
+    3. Follow Kubernetes version support policy
+    4. Review release notes before upgrading
+  </Accordion>
+
+  <Accordion title="Backup Strategy">
+    Implement backup procedures:
+    
+    1. Use tools like Velero for cluster backups:
+       ```bash
+       kubectl apply -f velero-install.yaml
+       ```
+    
+    2. Backup etcd regularly
+    
+    3. Store cluster configurations in Git:
+       ```bash
+       kubectl get all -A -o yaml > cluster-backup.yaml
+       ```
+  </Accordion>
+</AccordionGroup>
+
+## Common Workflows
+
+### Deploy a Sample Application
+
+<CodeGroup>
+```bash 1. Create Cluster
+# Create Kubernetes cluster
+ubi kc eu-central-h1/my-app create \
+  --worker-node-count 3 \
+  --worker-size standard-4
+```
+
+```bash 2. Get Kubeconfig
+# Configure kubectl
+ubi kc eu-central-h1/my-app kubeconfig > ~/.kube/config
+```
+
+```bash 3. Deploy Application
+# Create deployment
+kubectl create deployment web --image=nginx --replicas=3
+kubectl expose deployment web --port=80 --type=LoadBalancer
+```
+
+```bash 4. Check Status
+# Verify deployment
+kubectl get pods
+kubectl get services
+kubectl get nodes
+```
+</CodeGroup>
+
+### Scale Your Cluster
+
+```bash
+# Monitor resource usage
+kubectl top nodes
+kubectl top pods
+
+# Scale node pool
+ubi kc eu-central-h1/my-app resize-nodepool default 6
+
+# Verify new nodes
+kubectl get nodes
+```
+
+## Troubleshooting
+
+### Cluster Not Ready
+
+If cluster creation fails or takes too long:
+
+1. Check cluster status:
+   ```bash
+   ubi kc eu-central-h1/my-cluster show
+   ```
+
+2. Verify location availability:
+   ```bash
+   ubi kc list
+   ```
+
+3. Check for resource quotas in your account
+
+### Cannot Connect with kubectl
+
+If kubectl commands fail:
+
+1. Verify kubeconfig is correct:
+   ```bash
+   kubectl config view
+   kubectl config get-contexts
+   ```
+
+2. Re-download kubeconfig:
+   ```bash
+   ubi kc eu-central-h1/my-cluster kubeconfig > ~/.kube/config
+   ```
+
+3. Test connectivity:
+   ```bash
+   kubectl cluster-info
+   kubectl get nodes
+   ```
+
+### Nodes Not Ready
+
+If nodes show NotReady status:
+
+1. Check node status:
+   ```bash
+   kubectl get nodes
+   kubectl describe node <node-name>
+   ```
+
+2. Check system pods:
+   ```bash
+   kubectl get pods -n kube-system
+   ```
+
+3. Verify node pool size:
+   ```bash
+   ubi kc eu-central-h1/my-cluster show
+   ```
+
+### Pods Not Starting
+
+If pods remain in Pending state:
+
+1. Check pod events:
+   ```bash
+   kubectl describe pod <pod-name>
+   ```
+
+2. Verify resources:
+   ```bash
+   kubectl top nodes
+   ```
+
+3. Scale node pool if needed:
+   ```bash
+   ubi kc eu-central-h1/my-cluster resize-nodepool default 5
+   ```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Load Balancers" icon="scale-balanced" href="/cli/load-balancer">
+    Expose Kubernetes services
+  </Card>
+  <Card title="Private Subnets" icon="network-wired" href="/cli/private-subnet">
+    Network isolation for clusters
+  </Card>
+  <Card title="Virtual Machines" icon="server" href="/cli/vm">
+    Deploy additional infrastructure
+  </Card>
+  <Card title="PostgreSQL" icon="database" href="/cli/postgres">
+    Add managed databases
+  </Card>
+</CardGroup>

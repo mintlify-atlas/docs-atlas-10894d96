@@ -1,0 +1,464 @@
+---
+title: 'Backups and Restore'
+description: 'Automated backups with point-in-time recovery for PostgreSQL databases'
+---
+
+Ubicloud automatically backs up all PostgreSQL databases to S3-compatible object storage. Backups include both base backups and continuous WAL archiving for point-in-time recovery (PITR).
+
+## Backup Architecture
+
+### Timeline Model
+
+Each database has a timeline that tracks its backup history:
+
+```ruby
+# From model/postgres/postgres_timeline.rb
+class PostgresTimeline < Sequel::Model
+  one_to_one :leader, class: :PostgresServer  # Primary server
+  many_to_one :parent, class: self            # For PITR forks
+  many_to_one :location
+  
+  # Columns:
+  #  access_key                - S3 access key
+  #  secret_key                - S3 secret key (encrypted)
+  #  latest_backup_started_at  - Last backup timestamp
+  #  cached_earliest_backup_at - Oldest available backup
+end
+```
+
+### Storage Backend
+
+Backups are stored in S3-compatible object storage:
+
+```ruby
+# From postgres_timeline.rb:18-20
+def bucket_name
+  ubid  # Each timeline has a unique bucket
+end
+```
+
+## WAL-G Configuration
+
+Ubicloud uses WAL-G for backup and WAL archiving:
+
+```ruby
+# From postgres_timeline.rb:22-38
+def generate_walg_config(version)
+  walg_credentials = if access_key
+    <<-WALG_CONF
+AWS_ACCESS_KEY_ID=#{access_key}
+AWS_SECRET_ACCESS_KEY=#{secret_key}
+    WALG_CONF
+  end
+  <<-WALG_CONF
+WALG_S3_PREFIX=s3://#{ubid}
+AWS_ENDPOINT=#{blob_storage_endpoint}
+#{walg_credentials}
+AWS_REGION=#{walg_config_region}
+AWS_S3_FORCE_PATH_STYLE=true
+PGHOST=/var/run/postgresql
+PGDATA=/dat/#{version}/data
+  WALG_CONF
+end
+```
+
+### PostgreSQL Archive Configuration
+
+```ruby
+# From model/postgres/postgres_server.rb:89-96
+if timeline.blob_storage
+  configs[:archive_mode] = "on"
+  configs[:archive_timeout] = "60"  # Archive every 60 seconds
+  configs[:archive_command] = if resource.use_old_walg_command_set?
+    "'/usr/bin/wal-g wal-push %p --config /etc/postgresql/wal-g.env'"
+  else
+    "'/usr/bin/walg-daemon-client /tmp/wal-g wal-push %f'"
+  end
+end
+```
+
+<ParamField path="archive_mode" type="boolean" default="on">
+  Enable WAL archiving for continuous backup.
+</ParamField>
+
+<ParamField path="archive_timeout" type="integer" default="60">
+  Force WAL segment switch every 60 seconds, even if segment isn't full.
+</ParamField>
+
+<ParamField path="archive_command" type="string">
+  Command to archive WAL segments. Uses WAL-G daemon client for efficiency.
+</ParamField>
+
+## Automated Backups
+
+### Backup Schedule
+
+Backups are taken every 24 hours:
+
+```ruby
+# From postgres_timeline.rb:40-49
+def need_backup?
+  return false if blob_storage.nil?
+  return false if leader.nil?
+
+  status = leader.vm.sshable.cmd("common/bin/daemonizer --check take_postgres_backup")
+  return true if ["Failed", "NotStarted"].include?(status)
+  return true if status == "Succeeded" && 
+    (latest_backup_started_at.nil? || latest_backup_started_at < Time.now - 60 * 60 * 24)
+
+  false
+end
+```
+
+**Conditions for triggering backup**:
+- No backup has been started
+- Previous backup failed
+- Last backup was more than 24 hours ago
+
+### Base Backups
+
+Base backups are stored in the `basebackups_005/` prefix:
+
+```ruby
+# From postgres_timeline.rb:51-64
+def backups
+  return [] if blob_storage.nil?
+
+  begin
+    list_objects("basebackups_005/", delimiter: "/")
+      .select { it.key.end_with?("backup_stop_sentinel.json") }
+  rescue => ex
+    recoverable_errors = [
+      "The AWS Access Key Id you provided does not exist in our records.",
+      "The specified bucket does not exist",
+      "AccessDenied"
+    ]
+    return [] if recoverable_errors.any? { ex.message.include?(it) }
+    raise
+  end
+end
+```
+
+## Listing Backups
+
+View available backups for a database:
+
+```bash
+ubi pg us-east/production-db list-backups
+```
+
+**CLI Implementation**:
+
+```ruby
+# From cli-commands/pg/post/list-backups.rb
+UbiCli.on("pg").run_on("list-backups") do
+  desc "List backups for a PostgreSQL database"
+
+  options("ubi pg (location/pg-name | pg-id) list-backups [options]", key:) do
+    on("-N", "--no-headers", "do not show headers")
+  end
+
+  run do |opts|
+    backups = sdk_object.backups
+    response(format_rows(%i[key last_modified], backups, 
+                        headers: opts[key][:"no-headers"] != false))
+  end
+end
+```
+
+**Example Output**:
+```
+KEY                                                  LAST_MODIFIED
+basebackups_005/base_00000001000000000000002A/       2026-02-27 10:30:00 UTC
+basebackups_005/base_00000001000000000000004B/       2026-02-28 10:30:00 UTC
+```
+
+## Point-in-Time Recovery
+
+### Restore Time Window
+
+You can restore to any point between the earliest and latest backup:
+
+```ruby
+# From postgres_timeline.rb:73-94
+def earliest_restore_time
+  # Check if we have cached earliest backup time
+  time_limit = Time.now - BACKUP_BUCKET_EXPIRATION_DAYS * 24 * 60 * 60
+
+  if cached_earliest_backup_at.nil? || cached_earliest_backup_at <= time_limit
+    earliest_backup = backups
+      .select { |b| b.last_modified > time_limit }
+      .map(&:last_modified).min
+
+    update(cached_earliest_backup_at: earliest_backup)
+  end
+
+  if cached_earliest_backup_at
+    cached_earliest_backup_at + 5 * 60  # Add 5 min buffer
+  end
+end
+
+def latest_restore_time
+  Time.now
+end
+
+BACKUP_BUCKET_EXPIRATION_DAYS = 8  # Backups retained for 8 days
+```
+
+<Warning>
+  Backups are retained for 8 days. The earliest restore point is the oldest backup plus 5 minutes.
+</Warning>
+
+### Restoring to a Point in Time
+
+Restore a database to a specific timestamp:
+
+```bash
+ubi pg us-east/production-db restore new-db-name "2026-02-27 15:30:00"
+```
+
+**CLI Implementation**:
+
+```ruby
+# From cli-commands/pg/post/restore.rb
+UbiCli.on("pg").run_on("restore") do
+  desc "Restore a PostgreSQL database backup to a new database"
+
+  options("ubi pg (location/pg-name | pg-id) restore [options] new-db-name restore-time", key: :pg_restore) do
+    on("-c", "--pg-config=config", "postgres config (e.g. key1=value1,key2=value2)")
+    on("-u", "--pgbouncer-config=config", "pgbouncer config (e.g. key1=value1,key2=value2)")
+    on("-t", "--tags=tags", "tags (e.g. key1=value1,key2=value2)")
+  end
+
+  args 2
+
+  run do |name, restore_target, opts, cmd|
+    params = underscore_keys(opts[:pg_restore])
+    pg_tags_to_hash(params, cmd)
+    params_to_hash(params, :pg_config, "config", cmd)
+    params_to_hash(params, :pgbouncer_config, "pgbouncer config", cmd)
+    id = sdk_object.restore(name:, restore_target:, **params).id
+    response("Restored PostgreSQL database scheduled for creation with id: #{id}")
+  end
+end
+```
+
+## Restore Process
+
+### Validation
+
+The restore target must be within the available window:
+
+```ruby
+# From prog/postgres/postgres_resource_nexus.rb:40-47
+if restore_target
+  restore_target = Validation.validate_date(restore_target, "restore_target")
+  earliest_restore_time = parent.timeline.earliest_restore_time
+  latest_restore_time = parent.timeline.latest_restore_time
+
+  unless earliest_restore_time && earliest_restore_time <= restore_target &&
+      latest_restore_time && restore_target <= latest_restore_time
+    fail Validation::ValidationFailed.new({
+      restore_target: "Restore target must be between #{earliest_restore_time} and #{latest_restore_time}"
+    })
+  end
+end
+```
+
+### Recovery Configuration
+
+During restore, PostgreSQL is configured to replay WAL up to the target time:
+
+```ruby
+# From postgres_server.rb:113-119
+if doing_pitr?
+  configs[:recovery_target_time] = "'#{resource.restore_target}'"
+end
+
+if standby? || doing_pitr?
+  configs[:restore_command] = "'/usr/bin/wal-g wal-fetch %f %p --config /etc/postgresql/wal-g.env'"
+end
+```
+
+<Steps>
+  <Step title="Find Base Backup">
+    Select the latest base backup before the target time:
+    
+    ```ruby
+    # From postgres_timeline.rb:66-71
+    def latest_backup_label_before_target(target:)
+      backup = backups.sort_by(&:last_modified).reverse
+        .find { it.last_modified < target }
+      fail "BUG: no backup found" unless backup
+
+      backup.key.delete_prefix("basebackups_005/")
+        .delete_suffix("_backup_stop_sentinel.json")
+    end
+    ```
+  </Step>
+
+  <Step title="Restore Base Backup">
+    Download and extract the base backup using WAL-G:
+    
+    ```bash
+    wal-g backup-fetch /dat/17/data LATEST --config /etc/postgresql/wal-g.env
+    ```
+  </Step>
+
+  <Step title="Replay WAL Segments">
+    PostgreSQL replays WAL segments from S3 until reaching the target time:
+    
+    ```ruby
+    configs[:recovery_target_time] = "'2026-02-27 15:30:00'"
+    configs[:restore_command] = "'/usr/bin/wal-g wal-fetch %f %p'"
+    ```
+  </Step>
+
+  <Step title="Complete Recovery">
+    Once the target time is reached, PostgreSQL exits recovery mode and the database becomes available.
+  </Step>
+</Steps>
+
+## Backup Storage
+
+### S3 Configuration
+
+```ruby
+# From postgres_timeline.rb:104-108
+def blob_storage_endpoint
+  @blob_storage_endpoint ||= blob_storage.url || blob_storage.ip4_urls.sample
+end
+
+def blob_storage_policy
+  {Version: "2012-10-17", Statement: [{
+    Effect: "Allow", 
+    Action: ["s3:*"], 
+    Resource: ["arn:aws:s3:::#{ubid}*"]
+  }]}
+end
+```
+
+### Bucket Structure
+
+```
+s3://timeline-ubid/
+├── basebackups_005/
+│   ├── base_00000001000000000000002A/
+│   │   ├── backup_stop_sentinel.json
+│   │   └── ... (backup data)
+│   └── base_00000001000000000000004B/
+│       ├── backup_stop_sentinel.json
+│       └── ... (backup data)
+└── wal_005/
+    ├── 00000001000000000000002A
+    ├── 00000001000000000000002B
+    └── ...
+```
+
+## Monitoring Backups
+
+Check backup status:
+
+```ruby
+# From postgres_timeline.rb:40-49
+status = leader.vm.sshable.cmd("common/bin/daemonizer --check take_postgres_backup")
+
+# Status values:
+# "NotStarted" - Backup not yet initiated
+# "Running"    - Backup in progress
+# "Succeeded"  - Backup completed successfully
+# "Failed"     - Backup encountered an error
+```
+
+## Restore States
+
+During restore, the database goes through several states:
+
+```ruby
+# From model/postgres/postgres_resource.rb:58-60
+return "restoring_backup" if server_strand_label == "initialize_database_from_backup"
+return "replaying_wal" if ["wait_catch_up", "wait_synchronization"].include?(server_strand_label)
+return "finalizing_restore" if server_strand_label == "wait_recovery_completion"
+```
+
+**States**:
+1. `restoring_backup`: Downloading and extracting base backup
+2. `replaying_wal`: Replaying WAL segments to target time
+3. `finalizing_restore`: Completing recovery and starting database
+4. `running`: Database is operational
+
+## Best Practices
+
+### Backup Verification
+
+Regularly test restores to verify backup integrity:
+
+```bash
+# Test restore to a temporary database
+ubi pg us-east/production-db restore test-restore "$(date -u -d '1 hour ago' '+%Y-%m-%d %H:%M:%S')"
+
+# Verify data
+ubi pg us-east/test-restore psql -c "SELECT COUNT(*) FROM important_table;"
+
+# Clean up
+ubi pg us-east/test-restore destroy
+```
+
+### Retention Policy
+
+<ParamField path="BACKUP_BUCKET_EXPIRATION_DAYS" type="integer" default="8">
+  Backups are automatically deleted after 8 days. Plan accordingly for compliance requirements.
+</ParamField>
+
+### Archive Timeout
+
+The 60-second archive timeout ensures:
+- Maximum 60 seconds of WAL can be lost on storage failure
+- Active databases generate frequent WAL segments
+- Idle databases still archive progress
+
+<Warning>
+  For critical workloads, consider using synchronous replication (ha-type=sync) in addition to backups to prevent any data loss.
+</Warning>
+
+## Troubleshooting
+
+### Missing Backups
+
+If backups aren't appearing:
+
+1. Check blob storage credentials:
+   ```ruby
+   timeline.access_key.present?  # Should be true
+   ```
+
+2. Verify WAL-G configuration:
+   ```bash
+   cat /etc/postgresql/wal-g.env
+   ```
+
+3. Check archive command:
+   ```sql
+   SHOW archive_command;
+   ```
+
+### Failed Restores
+
+If restore fails:
+
+1. Verify restore target is within window:
+   ```ruby
+   earliest = timeline.earliest_restore_time
+   latest = timeline.latest_restore_time
+   # Target must be between earliest and latest
+   ```
+
+2. Check for missing WAL segments:
+   ```bash
+   wal-g wal-verify --config /etc/postgresql/wal-g.env
+   ```
+
+## See Also
+
+- [Managed PostgreSQL](/databases/managed-postgres) - Database creation and management
+- [Read Replicas](/databases/read-replicas) - Setting up read replicas

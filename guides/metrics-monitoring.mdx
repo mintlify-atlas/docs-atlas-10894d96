@@ -1,0 +1,550 @@
+---
+title: Metrics and Monitoring
+description: Set up VictoriaMetrics for metrics collection and monitoring
+---
+
+Ubicloud uses [VictoriaMetrics](https://victoriametrics.com/) for metrics collection, storage, and monitoring. This guide covers setting up VictoriaMetrics for local development and production deployments.
+
+## Overview
+
+VictoriaMetrics is a time-series database and monitoring solution that provides:
+
+- **Metrics Collection**: Prometheus-compatible metrics ingestion
+- **Storage**: Efficient time-series data storage
+- **Querying**: PromQL-compatible query language
+- **Visualization**: Built-in web UI and Grafana integration
+
+## Local Development Setup
+
+For local development, run a standalone VictoriaMetrics instance:
+
+```bash
+victoria-metrics -storageDataPath var/victoria-metrics-data
+```
+
+This starts VictoriaMetrics with:
+
+- **Data Storage**: `var/victoria-metrics-data` directory
+- **HTTP API**: `http://localhost:8428`
+- **Web UI**: `http://localhost:8428/vmui`
+
+### Installation
+
+<Tabs>
+  <Tab title="Homebrew (macOS/Linux)">
+    ```bash
+    brew install victoriametrics
+    ```
+  </Tab>
+  <Tab title="Docker">
+    ```bash
+    docker run -d \
+      -p 8428:8428 \
+      -v victoria-metrics-data:/victoria-metrics-data \
+      victoriametrics/victoria-metrics:latest
+    ```
+  </Tab>
+  <Tab title="Binary Download">
+    Download from [VictoriaMetrics releases](https://github.com/VictoriaMetrics/VictoriaMetrics/releases)
+    
+    ```bash
+    # Linux
+    wget https://github.com/VictoriaMetrics/VictoriaMetrics/releases/download/v1.113.0/victoria-metrics-linux-amd64-v1.113.0.tar.gz
+    tar -xzf victoria-metrics-linux-amd64-v1.113.0.tar.gz
+    chmod +x victoria-metrics-prod
+    ./victoria-metrics-prod -storageDataPath var/victoria-metrics-data
+    ```
+  </Tab>
+</Tabs>
+
+### Verify Installation
+
+Check that VictoriaMetrics is running:
+
+```bash
+curl http://localhost:8428/health
+```
+
+Expected response: `{"status":"ok"}`
+
+## Production Deployment
+
+Ubicloud can deploy VictoriaMetrics as a managed service on cloudified hosts.
+
+### Architecture
+
+The VictoriaMetrics service consists of:
+
+1. **VictoriaMetricsResource**: Control plane resource managing the service
+2. **VictoriaMetricsServer**: VM running VictoriaMetrics
+3. **Private Subnet**: Isolated network for the service
+4. **Firewall**: Security rules for the service
+
+### Creating a VictoriaMetrics Service
+
+From `prog/victoria_metrics/victoria_metrics_resource_nexus.rb:8-49`, the service is assembled with:
+
+```ruby
+Prog::VictoriaMetrics::VictoriaMetricsResourceNexus.assemble(
+  project_id,           # Project to deploy in
+  name,                 # Service name
+  location_id,          # Datacenter location
+  admin_user,           # Admin username
+  vm_size,              # VM size (e.g., "standard-2")
+  storage_size_gib      # Storage size in GiB
+)
+```
+
+### Configuration
+
+From `config.rb:142-146`, these environment variables configure VictoriaMetrics:
+
+```ruby
+# Service configuration
+optional :victoria_metrics_service_project_id, uuid
+override :victoria_metrics_host_name, "metrics.ubicloud.com", string
+override :victoria_metrics_version, "v1.113.0", string
+optional :victoria_metrics_endpoint_override, string
+```
+
+### Provisioning Process
+
+From `prog/victoria_metrics/victoria_metrics_server_nexus.rb:56-159`, the server provisioning follows these steps:
+
+<Steps>
+  <Step title="Create VM">
+    A VM is created with:
+    - Ubuntu Noble (24.04) image
+    - Specified VM size
+    - Two storage volumes:
+      - 30 GiB boot disk (encrypted)
+      - Data disk of specified size (encrypted)
+    - Private networking enabled
+    - Public IPv4 enabled
+  </Step>
+
+  <Step title="Bootstrap Rhizome">
+    The `victoria_metrics` folder is deployed to the VM containing installation and configuration scripts.
+  </Step>
+
+  <Step title="Create System User">
+    ```bash
+    sudo groupadd -f --system victoria_metrics
+    sudo useradd --no-create-home --system -g victoria_metrics victoria_metrics
+    ```
+  </Step>
+
+  <Step title="Install VictoriaMetrics">
+    The installation script installs VictoriaMetrics version from `Config.victoria_metrics_version` (currently `v1.113.0`).
+  </Step>
+
+  <Step title="Mount Data Disk">
+    ```bash
+    sudo mkdir -p /dat/victoria_metrics
+    # Format and mount the data disk
+    sudo mkfs.ext4 /dev/disk-device
+    sudo mount /dev/disk-device /dat/victoria_metrics
+    sudo chown -R victoria_metrics:victoria_metrics /dat/victoria_metrics
+    ```
+  </Step>
+
+  <Step title="Configure Service">
+    Configuration includes:
+    - Admin credentials
+    - TLS certificates (auto-generated with 6-month validity)
+    - CA bundle for client verification
+    
+    Certificates are automatically rotated before expiration.
+  </Step>
+
+  <Step title="Start Service">
+    VictoriaMetrics starts with data stored in `/dat/victoria_metrics`.
+  </Step>
+</Steps>
+
+## Certificate Management
+
+### Root Certificates
+
+From `prog/victoria_metrics/victoria_metrics_resource_nexus.rb:22-23`, each service gets two root certificates:
+
+```ruby
+root_cert_1, root_cert_key_1 = Util.create_root_certificate(
+  common_name: "#{ubid} Root Certificate Authority",
+  duration: 60 * 60 * 24 * 365 * 5  # 5 years
+)
+root_cert_2, root_cert_key_2 = Util.create_root_certificate(
+  common_name: "#{ubid} Root Certificate Authority",
+  duration: 60 * 60 * 24 * 365 * 5  # 5 years
+)
+```
+
+Two root certificates enable rotation without downtime.
+
+### Server Certificates
+
+From `prog/victoria_metrics/victoria_metrics_server_nexus.rb:222-239`, server certificates are created with:
+
+```ruby
+Util.create_certificate(
+  subject: "/C=US/O=Ubicloud/CN=#{resource.ubid} Server Certificate",
+  extensions: [
+    "subjectAltName=DNS:#{resource.hostname},DNS:#{resource.hostname},IP:#{vm.ip4},IP:#{vm.ip6}",
+    "keyUsage=digitalSignature,keyEncipherment",
+    "subjectKeyIdentifier=hash",
+    "extendedKeyUsage=serverAuth"
+  ],
+  duration: 60 * 60 * 24 * 30 * 6,  # 6 months
+  issuer_cert: root_cert,
+  issuer_key: root_cert_key
+)
+```
+
+### Automatic Rotation
+
+From `prog/victoria_metrics/victoria_metrics_server_nexus.rb:154-167` and `prog/victoria_metrics/victoria_metrics_resource_nexus.rb:62-84`:
+
+- **Server certificates** are checked monthly and refreshed if less than 1 year of validity remains on the root cert
+- **Root certificates** are rotated when the first root has less than 5 months validity remaining
+- The service uses certificate 1 primarily, with certificate 2 as the next rotation candidate
+
+## Authentication
+
+### Admin Credentials
+
+From `prog/victoria_metrics/victoria_metrics_resource_nexus.rb:29`, admin credentials are generated:
+
+```ruby
+admin_user: admin_user,
+admin_password: SecureRandom.urlsafe_base64(15)
+```
+
+### Accessing the API
+
+Connect to VictoriaMetrics with:
+
+```bash
+curl -u admin:password https://metrics.ubicloud.com:8428/api/v1/query?query=up
+```
+
+Or configure Prometheus remote write:
+
+```yaml
+remote_write:
+  - url: https://metrics.ubicloud.com:8428/api/v1/write
+    basic_auth:
+      username: admin
+      password: password
+    tls_config:
+      ca_file: /path/to/ca-cert.pem
+```
+
+## Storage Management
+
+### Storage Sizing
+
+From `prog/victoria_metrics/victoria_metrics_resource_nexus.rb:8-18`, storage is validated:
+
+```ruby
+storage_size_gib = Validation.validate_victoria_metrics_storage_size(storage_size_gib)
+```
+
+Size your storage based on:
+
+- **Metrics cardinality**: Number of unique time series
+- **Sample rate**: How frequently metrics are collected
+- **Retention period**: How long to keep data
+
+**Rule of thumb**: 1-2 bytes per sample on disk after compression
+
+### Example Calculation
+
+```
+Time series: 10,000
+Sample rate: 15 seconds (4 samples/minute)
+Retention: 30 days
+
+Samples per day: 10,000 × 4 × 60 × 24 = 576,000,000
+Total samples: 576,000,000 × 30 = 17,280,000,000
+Storage needed: 17,280,000,000 × 1.5 bytes ≈ 24 GB
+
+Recommended: 50-100 GB for overhead and growth
+```
+
+### Data Location
+
+Data is stored in `/dat/victoria_metrics` on a separate encrypted disk for:
+
+- **Performance**: Separate I/O from system disk
+- **Security**: Encrypted at rest
+- **Scalability**: Easy to resize or migrate
+
+## Monitoring and Health Checks
+
+### Health Check
+
+From `prog/victoria_metrics/victoria_metrics_server_nexus.rb:213-220`, health is checked via:
+
+```ruby
+victoria_metrics_server.client.health
+```
+
+This calls the VictoriaMetrics health endpoint.
+
+### Service States
+
+The VictoriaMetrics service progresses through these states:
+
+1. `start` - Initial provisioning
+2. `bootstrap_rhizome` - Deploy installation scripts
+3. `wait_bootstrap_rhizome` - Wait for deployment
+4. `create_victoria_metrics_user` - Create system user
+5. `install` - Install VictoriaMetrics binary
+6. `mount_data_disk` - Format and mount storage
+7. `configure` - Apply configuration
+8. `wait` - Service running normally
+
+### Availability Monitoring
+
+From `prog/victoria_metrics/victoria_metrics_server_nexus.rb:139-194`, the service:
+
+- Checks health every hour in the `wait` state
+- Transitions to `unavailable` if health checks fail
+- Attempts restart and recovery
+- Returns to `wait` when healthy
+
+### Logs
+
+When health checks fail, Ubicloud emits structured logs:
+
+```ruby
+Clog.emit("victoria_metrics server is down", {
+  victoria_metrics_server_down: Util.exception_to_hash(ex, into: {
+    ubid: victoria_metrics_server.ubid
+  })
+})
+```
+
+## Firewall Configuration
+
+From `prog/victoria_metrics/victoria_metrics_resource_nexus.rb:39-43`, the service creates:
+
+- A dedicated firewall for the VictoriaMetrics private subnet
+- Firewall rules configured via `victoria_metrics_resource.set_firewall_rules`
+
+Typical rules allow:
+
+- Ingress on port 8428 (HTTP API)
+- Ingress on port 8089 (InfluxDB line protocol, if enabled)
+- Ingress on port 4242 (OpenTSDB protocol, if enabled)
+- Egress for system updates
+
+## Querying Metrics
+
+### PromQL Examples
+
+```promql
+# Check which targets are up
+up
+
+# CPU usage across all hosts
+rate(cpu_usage_seconds_total[5m])
+
+# Memory usage by VM
+vm_memory_bytes{job="vm-host"}
+
+# Disk I/O rates
+rate(disk_io_bytes_total[5m])
+```
+
+### HTTP API
+
+```bash
+# Instant query
+curl -u admin:password 'https://metrics.ubicloud.com:8428/api/v1/query?query=up'
+
+# Range query
+curl -u admin:password 'https://metrics.ubicloud.com:8428/api/v1/query_range?query=up&start=2026-02-28T00:00:00Z&end=2026-02-28T23:59:59Z&step=15s'
+
+# Label values
+curl -u admin:password 'https://metrics.ubicloud.com:8428/api/v1/label/__name__/values'
+```
+
+## Grafana Integration
+
+Add VictoriaMetrics as a Prometheus data source in Grafana:
+
+<Steps>
+  <Step title="Add Data Source">
+    In Grafana, go to Configuration → Data Sources → Add data source → Prometheus
+  </Step>
+
+  <Step title="Configure URL">
+    ```
+    URL: https://metrics.ubicloud.com:8428
+    ```
+  </Step>
+
+  <Step title="Add Authentication">
+    ```
+    Auth: Basic authentication
+    User: admin
+    Password: <your-admin-password>
+    ```
+  </Step>
+
+  <Step title="Configure TLS">
+    Upload CA certificate:
+    ```
+    TLS Client Auth: Enabled
+    CA Cert: <paste root certificate>
+    ```
+  </Step>
+
+  <Step title="Test Connection">
+    Click "Save & Test" to verify connectivity.
+  </Step>
+</Steps>
+
+## Maintenance Operations
+
+### Restart Service
+
+From `prog/victoria_metrics/victoria_metrics_server_nexus.rb:169-179`:
+
+```ruby
+victoria_metrics_server.incr_restart
+```
+
+This triggers a graceful restart of the VictoriaMetrics service.
+
+### Reconfigure Service
+
+From `prog/victoria_metrics/victoria_metrics_resource_nexus.rb:66-92`:
+
+```ruby
+victoria_metrics_resource.incr_reconfigure
+```
+
+This updates configuration and restarts all servers.
+
+### Destroy Service
+
+From `prog/victoria_metrics/victoria_metrics_resource_nexus.rb:94-110`:
+
+```ruby
+victoria_metrics_resource.incr_destroy
+```
+
+This:
+1. Destroys firewalls
+2. Destroys the private subnet
+3. Destroys all VictoriaMetrics servers
+4. Removes the resource
+
+<Warning>
+  Destroying a VictoriaMetrics service permanently deletes all stored metrics data.
+</Warning>
+
+## Troubleshooting
+
+### Service Won't Start
+
+Check VM logs:
+
+```bash
+ssh ubi@<vm-ip> sudo journalctl -u victoria-metrics -f
+```
+
+Common issues:
+- Data disk not mounted
+- Insufficient permissions on `/dat/victoria_metrics`
+- Port 8428 already in use
+
+### High Memory Usage
+
+VictoriaMetrics caches data in memory. If memory usage is high:
+
+1. Reduce cache size with `-memory.allowedPercent` flag
+2. Increase VM size
+3. Reduce retention period
+4. Reduce metrics cardinality
+
+### Disk Space Issues
+
+Monitor disk usage:
+
+```bash
+ssh ubi@<vm-ip> df -h /dat/victoria_metrics
+```
+
+Options:
+
+1. Increase storage volume size
+2. Reduce retention period
+3. Enable downsampling
+4. Archive old data
+
+### Certificate Errors
+
+If certificate errors occur:
+
+1. Check certificate expiration:
+   ```ruby
+   OpenSSL::X509::Certificate.new(victoria_metrics_resource.root_cert_1).not_after
+   ```
+
+2. Force certificate refresh:
+   ```ruby
+   victoria_metrics_resource.update(certificate_last_checked_at: Time.now - 60 * 60 * 24 * 31)
+   ```
+
+3. Certificates auto-refresh monthly or when approaching expiration
+
+### Connection Refused
+
+Check firewall rules allow ingress on port 8428 from your client IP.
+
+Verify VictoriaMetrics is listening:
+
+```bash
+ssh ubi@<vm-ip> sudo netstat -tlnp | grep 8428
+```
+
+## Performance Tuning
+
+### VM Sizing
+
+From `prog/victoria_metrics/victoria_metrics_server_nexus.rb:25`, VM size affects:
+
+- CPU for query performance
+- RAM for caching
+- Network for ingestion rate
+
+Recommended sizes:
+
+| Metrics/sec | Time Series | VM Size | RAM | Storage |
+|-------------|-------------|---------|-----|----------|
+| Less than 1,000 | Less than 50k | standard-2 | 4GB | 50GB |
+| 1k-10k | 50k-500k | standard-4 | 8GB | 200GB |
+| 10k-100k | 500k-5M | standard-8 | 16GB | 500GB |
+| More than 100k | More than 5M | standard-16 | 32GB+ | 1TB+ |
+
+### Storage Performance
+
+For high-throughput workloads:
+
+- Use SSDs for data storage
+- Increase storage volume IOPS
+- Consider storage volume type with better performance characteristics
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Development Setup" icon="code" href="/guides/development-setup">
+    Set up local development environment
+  </Card>
+  <Card title="Docker Deployment" icon="docker" href="/guides/docker-deployment">
+    Deploy with Docker Compose
+  </Card>
+</CardGroup>

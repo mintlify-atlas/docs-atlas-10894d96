@@ -1,0 +1,74 @@
+---
+title: Get Project
+api: GET /project/{project_id}
+description: Retrieve details of a specific project
+---
+
+Returns detailed information about a specific project.
+
+## Path Parameters
+
+<ParamField path="project_id" type="string" required>
+  ID of the project to retrieve (format: `pj` followed by 24 characters)
+  
+  Example: `pjkkmx0f2vke4h36nk9cm8v8q0`
+</ParamField>
+
+## Response
+
+<ResponseField name="id" type="string" required>
+  Unique identifier for the project
+  
+  Example: `pjkkmx0f2vke4h36nk9cm8v8q0`
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  Name of the project
+  
+  Example: `my-project`
+</ResponseField>
+
+<ResponseField name="credit" type="number" required>
+  Remaining credit for the project in USD
+  
+  Example: `25.4`
+</ResponseField>
+
+<ResponseField name="discount" type="integer" required>
+  Discount percentage applied to the project
+  
+  Example: `10`
+</ResponseField>
+
+<RequestExample>
+
+```bash curl
+curl https://api.ubicloud.com/project/pjkkmx0f2vke4h36nk9cm8v8q0 \
+  -H "Authorization: Bearer YOUR_API_TOKEN"
+```
+
+</RequestExample>
+
+<ResponseExample>
+
+```json 200 OK
+{
+  "id": "pjkkmx0f2vke4h36nk9cm8v8q0",
+  "name": "my-project",
+  "credit": 25.4,
+  "discount": 10
+}
+```
+
+```json 404 Not Found
+{
+  "error": {
+    "code": 404,
+    "message": "Resource not found",
+    "type": "NotFound",
+    "details": null
+  }
+}
+```
+
+</ResponseExample>

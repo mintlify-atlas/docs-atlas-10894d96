@@ -1,0 +1,76 @@
+---
+title: API Overview
+description: Overview of the Ubicloud API structure, base URL, and versioning
+---
+
+The Ubicloud API provides programmatic access to manage cloud resources including projects, virtual machines, PostgreSQL databases, Kubernetes clusters, and more.
+
+## Base URL
+
+All API requests should be made to:
+
+```
+https://api.ubicloud.com
+```
+
+## API Structure
+
+The API follows RESTful principles:
+
+- Resources are accessed via standard HTTP methods (GET, POST, PATCH, DELETE)
+- Responses are returned in JSON format
+- All endpoints require authentication using Bearer tokens
+- Resource references can use either ID or name in path parameters
+
+## Versioning
+
+The current API version is **0.1.0**. The API version may be updated in the future with backwards-compatible changes.
+
+## Resource Organization
+
+Resources are organized hierarchically under projects:
+
+- **Projects** - Top-level organizational unit
+- **Location-based resources** - Resources scoped to specific geographic locations
+  - Virtual Machines
+  - PostgreSQL Databases
+  - Kubernetes Clusters
+  - Load Balancers
+  - Private Subnets
+  - Firewalls
+
+## Common Patterns
+
+### Resource References
+
+Most path parameters accept either a resource ID or name:
+
+- ID format: `vm30gjk1d1e2jj34v9x0dq4rp`
+- Name format: `my-resource-name`
+
+### Pagination
+
+List endpoints support pagination with these query parameters:
+
+- `start_after` - Start listing after this resource ID
+- `page_size` - Number of items per page (default: 10)
+- `order_column` - Column to order by (default: id)
+
+### Response Format
+
+List responses follow this structure:
+
+```json
+{
+  "count": 10,
+  "items": [...]
+}
+```
+
+## Error Handling
+
+See the [Errors](/api/errors) page for details on error response format and HTTP status codes.
+
+## Authentication
+
+See the [Authentication](/api/authentication) page for details on how to authenticate API requests.

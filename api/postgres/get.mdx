@@ -1,0 +1,202 @@
+---
+title: "Get PostgreSQL Database Details"
+api: "GET /project/{project_id}/location/{location}/postgres/{postgres_database_reference}"
+description: "Retrieve detailed information about a specific PostgreSQL database"
+---
+
+## Path Parameters
+
+<ParamField path="project_id" type="string" required>
+  ID of the project
+  
+  **Pattern:** `^pj[0-9a-hj-km-np-tv-z]{24}$`
+  
+  **Example:** `pjkkmx0f2vke4h36nk9cm8v8q0`
+</ParamField>
+
+<ParamField path="location" type="string" required>
+  The Ubicloud location/region
+  
+  **Example:** `eu-central-h1`
+</ParamField>
+
+<ParamField path="postgres_database_reference" type="string" required>
+  Postgres database ID or name
+  
+  **Example (ID):** `pgn30gjk1d1e2jj34v9x0dq4rp`
+  
+  **Example (name):** `postgres-database-name`
+</ParamField>
+
+## Response
+
+<ResponseField name="id" type="string" required>
+  ID of the Postgres database
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  Name of the Postgres database
+</ResponseField>
+
+<ResponseField name="location" type="string" required>
+  Location of the Postgres database
+</ResponseField>
+
+<ResponseField name="state" type="string" required>
+  State of the Postgres database
+</ResponseField>
+
+<ResponseField name="flavor" type="string" required>
+  Kind of Postgres database
+</ResponseField>
+
+<ResponseField name="version" type="string" required>
+  Current Postgres version
+</ResponseField>
+
+<ResponseField name="target_version" type="string" required>
+  Target Postgres version
+</ResponseField>
+
+<ResponseField name="ha_type" type="string" required>
+  High availability type
+</ResponseField>
+
+<ResponseField name="vm_size" type="string" required>
+  Size of the underlying VM
+</ResponseField>
+
+<ResponseField name="target_vm_size" type="string">
+  Desired VM size
+</ResponseField>
+
+<ResponseField name="storage_size_gib" type="integer" required>
+  Storage size in GiB
+</ResponseField>
+
+<ResponseField name="target_storage_size_gib" type="integer">
+  Desired storage size in GiB
+</ResponseField>
+
+<ResponseField name="connection_string" type="string">
+  Connection string to the Postgres database
+</ResponseField>
+
+<ResponseField name="username" type="string">
+  Username for the Postgres database
+</ResponseField>
+
+<ResponseField name="password" type="string">
+  Password for the Postgres database
+</ResponseField>
+
+<ResponseField name="hostname" type="string">
+  Hostname for the Postgres database
+</ResponseField>
+
+<ResponseField name="ca_certificates" type="string">
+  CA certificates of the root CA used to issue postgres server certificates
+</ResponseField>
+
+<ResponseField name="read_replica" type="boolean" required>
+  If the database is a read replica or not
+</ResponseField>
+
+<ResponseField name="parent" type="string">
+  Parent Postgres database
+</ResponseField>
+
+<ResponseField name="primary" type="boolean" required>
+  Is the database primary
+</ResponseField>
+
+<ResponseField name="earliest_restore_time" type="string">
+  Earliest restore time (if primary)
+</ResponseField>
+
+<ResponseField name="latest_restore_time" type="string">
+  Latest restore time (if primary)
+</ResponseField>
+
+<ResponseField name="maintenance_window_start_at" type="integer">
+  Maintenance window start time
+</ResponseField>
+
+<ResponseField name="firewall_rules" type="array" required>
+  List of Postgres firewall rules
+  
+  <Expandable title="PostgresFirewallRule">
+    <ResponseField name="id" type="string" required>
+      ID of the firewall rule
+    </ResponseField>
+    
+    <ResponseField name="cidr" type="string" required>
+      CIDR of the firewall rule
+    </ResponseField>
+    
+    <ResponseField name="description" type="string">
+      Port information for the firewall rule
+    </ResponseField>
+    
+    <ResponseField name="port" type="integer">
+      Port for the Postgres firewall rule
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="tags" type="array" required>
+  Tags of the Postgres database
+</ResponseField>
+
+<ResponseField name="created_at" type="string" required>
+  Creation timestamp of the Postgres database
+</ResponseField>
+
+<RequestExample>
+```bash cURL
+curl -X GET "https://api.ubicloud.com/project/{project_id}/location/eu-central-h1/postgres/my-postgres-db" \
+  -H "Authorization: Bearer $API_KEY"
+```
+</RequestExample>
+
+<ResponseExample>
+```json 200
+{
+  "id": "pgn30gjk1d1e2jj34v9x0dq4rp",
+  "name": "my-postgres-db",
+  "location": "eu-central-h1",
+  "state": "running",
+  "flavor": "standard",
+  "version": "16",
+  "target_version": "16",
+  "ha_type": "sync",
+  "vm_size": "standard-2",
+  "storage_size_gib": 100,
+  "connection_string": "postgresql://postgres:password@my-postgres-db.ubicloud.com:5432/dbname",
+  "username": "postgres",
+  "password": "generated_password",
+  "hostname": "my-postgres-db.ubicloud.com",
+  "read_replica": false,
+  "parent": null,
+  "primary": true,
+  "earliest_restore_time": "2024-01-01T00:00:00Z",
+  "latest_restore_time": "2024-01-15T10:30:00Z",
+  "maintenance_window_start_at": 3600,
+  "firewall_rules": [
+    {
+      "id": "frmjgkgbktw62k53005jpx8tt7",
+      "cidr": "0.0.0.0/0",
+      "description": "Allow all",
+      "port": 5432
+    }
+  ],
+  "tags": [
+    {
+      "key": "environment",
+      "value": "production"
+    }
+  ],
+  "created_at": "2024-01-15T10:30:00Z"
+}
+```
+</ResponseExample>

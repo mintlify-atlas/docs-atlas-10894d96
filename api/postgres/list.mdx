@@ -1,0 +1,172 @@
+---
+title: "List PostgreSQL Databases"
+api: "GET /project/{project_id}/location/{location}/postgres"
+description: "List all PostgreSQL databases in a specific location"
+---
+
+## Path Parameters
+
+<ParamField path="project_id" type="string" required>
+  ID of the project
+  
+  **Pattern:** `^pj[0-9a-hj-km-np-tv-z]{24}$`
+  
+  **Example:** `pjkkmx0f2vke4h36nk9cm8v8q0`
+</ParamField>
+
+<ParamField path="location" type="string" required>
+  The Ubicloud location/region
+  
+  **Example:** `eu-central-h1`
+</ParamField>
+
+## Query Parameters
+
+<ParamField query="start_after" type="string">
+  Pagination - Start after
+</ParamField>
+
+<ParamField query="page_size" type="integer" default="10">
+  Pagination - Page size
+</ParamField>
+
+<ParamField query="order_column" type="string" default="id">
+  Pagination - Order column
+</ParamField>
+
+## Response
+
+<ResponseField name="count" type="integer" required>
+  Total number of PostgreSQL databases
+</ResponseField>
+
+<ResponseField name="items" type="array" required>
+  Array of PostgreSQL database objects
+  
+  <Expandable title="PostgresDatabase">
+    <ResponseField name="id" type="string" required>
+      ID of the Postgres database
+      
+      **Pattern:** `^pg[0-9a-hj-km-np-tv-z]{24}$`
+    </ResponseField>
+    
+    <ResponseField name="name" type="string" required>
+      Name of the Postgres database
+    </ResponseField>
+    
+    <ResponseField name="location" type="string" required>
+      Location of the Postgres database
+    </ResponseField>
+    
+    <ResponseField name="state" type="string" required>
+      State of the Postgres database
+    </ResponseField>
+    
+    <ResponseField name="flavor" type="string" required>
+      Kind of Postgres database
+    </ResponseField>
+    
+    <ResponseField name="version" type="string" required>
+      Current Postgres version
+    </ResponseField>
+    
+    <ResponseField name="target_version" type="string" required>
+      Target Postgres version
+    </ResponseField>
+    
+    <ResponseField name="ha_type" type="string" required>
+      High availability type
+    </ResponseField>
+    
+    <ResponseField name="vm_size" type="string" required>
+      Size of the underlying VM
+    </ResponseField>
+    
+    <ResponseField name="target_vm_size" type="string">
+      Desired VM size
+    </ResponseField>
+    
+    <ResponseField name="storage_size_gib" type="integer" required>
+      Storage size in GiB
+    </ResponseField>
+    
+    <ResponseField name="target_storage_size_gib" type="integer">
+      Desired storage size in GiB
+    </ResponseField>
+    
+    <ResponseField name="read_replica" type="boolean" required>
+      If the database is a read replica or not
+    </ResponseField>
+    
+    <ResponseField name="parent" type="string">
+      Parent Postgres database
+    </ResponseField>
+    
+    <ResponseField name="ca_certificates" type="string">
+      CA certificates of the root CA used to issue postgres server certificates
+    </ResponseField>
+    
+    <ResponseField name="maintenance_window_start_at" type="integer">
+      Maintenance window start time
+    </ResponseField>
+    
+    <ResponseField name="tags" type="array" required>
+      Tags of the Postgres database
+      
+      <Expandable title="PostgresTag">
+        <ResponseField name="key" type="string" required>
+          Key of the Postgres tag
+        </ResponseField>
+        
+        <ResponseField name="value" type="string" required>
+          Value of the Postgres tag
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+    
+    <ResponseField name="created_at" type="string" required>
+      Creation timestamp of the Postgres database
+      
+      **Format:** date-time
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<RequestExample>
+```bash cURL
+curl -X GET "https://api.ubicloud.com/project/{project_id}/location/eu-central-h1/postgres" \
+  -H "Authorization: Bearer $API_KEY"
+```
+</RequestExample>
+
+<ResponseExample>
+```json 200
+{
+  "count": 2,
+  "items": [
+    {
+      "id": "pgn30gjk1d1e2jj34v9x0dq4rp",
+      "name": "my-postgres-db",
+      "location": "eu-central-h1",
+      "state": "running",
+      "flavor": "standard",
+      "version": "16",
+      "target_version": "16",
+      "ha_type": "sync",
+      "vm_size": "standard-2",
+      "storage_size_gib": 100,
+      "read_replica": false,
+      "parent": null,
+      "tags": [
+        {
+          "key": "environment",
+          "value": "production"
+        }
+      ],
+      "created_at": "2024-01-15T10:30:00Z",
+      "maintenance_window_start_at": 3600
+    }
+  ]
+}
+```
+</ResponseExample>

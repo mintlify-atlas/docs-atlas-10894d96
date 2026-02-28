@@ -1,0 +1,577 @@
+---
+title: 'GitHub Cache Management'
+description: 'Manage GitHub Actions cache entries for faster workflow execution'
+---
+
+## Overview
+
+Ubicloud provides GitHub Actions cache storage using Cloudflare R2, allowing workflows to cache dependencies and build outputs. The cache API is compatible with the official `actions/cache` action and can dramatically speed up workflow execution.
+
+## Architecture
+
+The cache system consists of:
+
+- **R2 Buckets**: Per-repository Cloudflare R2 buckets for blob storage
+- **Cache Entries**: Database records tracking cache metadata
+- **Runtime API**: Endpoints for cache operations during workflow execution
+- **Cache Proxy**: Local proxy on runners for accelerated downloads
+
+## Cache Entry Model
+
+```ruby
+class GithubCacheEntry < Sequel::Model
+  many_to_one :repository, class: :GithubRepository, read_only: true
+  plugin ResourceMethods
+  dataset_module Pagination
+end
+```
+
+### Attributes
+
+| Attribute | Type | Description |
+|-----------|------|-------------|
+| `id` | UUID | Unique identifier |
+| `repository_id` | UUID | Associated repository |
+| `key` | String | Cache key (e.g., `node-modules-v1`) |
+| `version` | String | Version hash for the cache |
+| `scope` | String | Branch scope (e.g., `main`, `refs/heads/feature`) |
+| `size` | Integer | Cache size in bytes |
+| `upload_id` | String | Multipart upload ID |
+| `created_at` | Timestamp | Creation time |
+| `created_by` | UUID | Runner that created the cache |
+| `last_accessed_at` | Timestamp | Last access time |
+| `last_accessed_by` | UUID | Runner that last accessed |
+| `committed_at` | Timestamp | When upload was completed (nil = incomplete) |
+
+## Blob Storage Setup
+
+Each repository gets a dedicated R2 bucket:
+
+```ruby
+def setup_blob_storage
+  DB.transaction do
+    lock!(:no_key_update)
+    return if access_key && secret_key
+
+    # Create R2 bucket
+    admin_client.create_bucket({
+      bucket: bucket_name,
+      create_bucket_configuration: {location_constraint: Config.github_cache_blob_storage_region}
+    })
+
+    # Create scoped API token
+    policies = [{
+      "effect" => "allow",
+      "permission_groups" => [
+        {"id" => "2efd5506f9c8494dacb1fa10a3e7d5b6", "name" => "Workers R2 Storage Bucket Item Write"}
+      ],
+      "resources" => {
+        "com.cloudflare.edge.r2.bucket.#{Config.github_cache_blob_storage_account_id}_default_#{bucket_name}" => "*"
+      }
+    }]
+
+    token_id, token = CloudflareClient.new(Config.github_cache_blob_storage_api_key)
+      .create_token("#{bucket_name}-token", policies)
+    
+    update(access_key: token_id, secret_key: Digest::SHA256.hexdigest(token))
+  end
+end
+```
+
+<Info>
+Buckets and tokens are created lazily on the first cache save operation. Token creation can take a few seconds to propagate.
+</Info>
+
+## Cache Operations
+
+### Getting Cache Entries
+
+Retrieve a cache entry during workflow execution:
+
+```http
+GET /runtime/github/cache?keys=node-modules-v1,node-modules-&version=abc123
+Authorization: Bearer <runtime-token>
+```
+
+Implementation:
+
+```ruby
+r.get "cache" do
+  next 204 unless repository.access_key
+
+  keys, version = typecast_params.nonempty_str!(%w[keys version])
+  keys = keys.split(",")
+
+  dataset = repository.cache_entries_dataset.exclude(committed_at: nil).where(version: version)
+
+  # Scope-based lookup
+  scopes = [runner.workflow_job&.dig("head_branch"), repository.default_branch].compact.uniq
+  dataset = dataset.where(scope: scopes)
+    .order(Sequel.case(scopes.map.with_index { |scope, idx| [{scope: scope}, idx] }.to_h, scopes.length))
+
+  # Exact key match
+  entry = dataset
+    .where(key: keys)
+    .order_append(Sequel.case(keys.map.with_index { |key, idx| [{key: key}, idx] }.to_h, keys.length))
+    .first
+
+  # Prefix match if no exact match
+  entry ||= dataset
+    .grep(:key, keys.map { |key| "#{DB.dataset.escape_like(key)}%" })
+    .order_append(Sequel.desc(:created_at))
+    .first
+
+  entry_updated = entry && entry.this.update(
+    last_accessed_at: Sequel::CURRENT_TIMESTAMP,
+    last_accessed_by: runner.id
+  ) == 1
+
+  next 204 unless entry_updated
+
+  signed_url = repository.url_presigner.presigned_url(
+    :get_object,
+    bucket: repository.bucket_name,
+    key: entry.blob_key,
+    expires_in: 900
+  )
+
+  {
+    scope: entry.scope,
+    cacheKey: entry.key,
+    cacheVersion: entry.version,
+    creationTime: entry.created_at,
+    archiveLocation: signed_url
+  }
+end
+```
+
+<Steps>
+  <Step title="Parse request">
+    Extract comma-separated keys and version from query parameters
+  </Step>
+  <Step title="Determine scopes">
+    Prioritize head branch, then default branch
+  </Step>
+  <Step title="Find entry">
+    Look for exact key match, then prefix match
+  </Step>
+  <Step title="Generate presigned URL">
+    Create 15-minute presigned URL for downloading
+  </Step>
+</Steps>
+
+### Reserving Cache
+
+Reserve a cache entry before uploading:
+
+```http
+POST /runtime/github/caches
+Content-Type: application/json
+Authorization: Bearer <runtime-token>
+
+{
+  "key": "node-modules-v1",
+  "version": "abc123",
+  "cacheSize": 104857600,
+  "runId": "12345"
+}
+```
+
+Implementation:
+
+```ruby
+r.post do
+  repository.setup_blob_storage unless repository.access_key
+
+  key, version = typecast_params.nonempty_str!(%w[key version])
+  size = typecast_params.pos_int("cacheSize")
+
+  scope = runner.workflow_job&.dig("head_branch") || get_scope_from_github(runner, typecast_params.nonempty_str("runId"))
+
+  if size && size > GithubRepository.cache_size_limit
+    fail CloverError.new(400, "InvalidRequest", "The cache size is over the 10GB limit")
+  end
+
+  unless repository.cache_entries_dataset.where(scope: scope, key: key, version: version).empty?
+    fail CloverError.new(409, "AlreadyExists", "A cache entry for #{scope} scope already exists with #{key} key and #{version} version.")
+  end
+
+  # Create entry with generated ID but don't save yet
+  entry = GithubCacheEntry.new_with_id(
+    repository_id: runner.repository.id,
+    key: key,
+    version: version,
+    size: size,
+    scope: scope,
+    created_by: runner.id
+  )
+  
+  blob_key = entry.blob_key  # "cache/{ubid}"
+  bucket = repository.bucket_name
+  blob_storage_client = repository.blob_storage_client
+
+  # Initiate multipart upload
+  upload_id = blob_storage_client.create_multipart_upload(
+    bucket: bucket,
+    key: blob_key
+  ).upload_id
+
+  entry.update(upload_id: upload_id)
+
+  size ||= GithubRepository.cache_size_limit
+  max_chunk_size = 32 * 1024 * 1024  # 32MB
+  
+  # Generate presigned URLs for each part
+  presigned_urls = (1..size.fdiv(max_chunk_size).ceil).map do |part|
+    repository.url_presigner.presigned_url(
+      :upload_part,
+      bucket: repository.bucket_name,
+      key: entry.blob_key,
+      upload_id: upload_id,
+      part_number: part,
+      expires_in: 900
+    )
+  end
+
+  {
+    uploadId: upload_id,
+    presignedUrls: presigned_urls,
+    chunkSize: max_chunk_size
+  }
+end
+```
+
+<Note>
+The cache size limit is 10 GB per entry. Larger caches will be rejected.
+</Note>
+
+### Committing Cache
+
+Complete the multipart upload:
+
+```http
+POST /runtime/github/caches/commit
+Content-Type: application/json
+Authorization: Bearer <runtime-token>
+
+{
+  "uploadId": "upload-id-here",
+  "etags": ["etag1", "etag2", "etag3"],
+  "size": 104857600
+}
+```
+
+Implementation:
+
+```ruby
+r.post "commit" do
+  next 204 unless repository.access_key
+
+  etags = typecast_params.array!(:nonempty_str, "etags")
+  upload_id = typecast_params.nonempty_str!("uploadId")
+  size = typecast_params.pos_int!("size")
+
+  entry = repository.cache_entries_dataset.first(upload_id: upload_id, committed_at: nil)
+  fail CloverError.new(204, "NotFound", "No cache entry") if entry.nil? || (entry.size && entry.size != size)
+
+  repository.blob_storage_client.complete_multipart_upload({
+    bucket: repository.bucket_name,
+    key: entry.blob_key,
+    upload_id: upload_id,
+    multipart_upload: {parts: etags.map.with_index { |etag, idx| {part_number: idx + 1, etag: etag} }}
+  })
+
+  updates = {committed_at: Time.now}
+  updates[:size] = size if entry.size.nil?
+  entry.update(updates)
+
+  {}
+end
+```
+
+### Listing Caches
+
+List cache entries for a specific key:
+
+```http
+GET /runtime/github/caches?key=node-modules-v1
+Authorization: Bearer <runtime-token>
+```
+
+Response:
+
+```json
+{
+  "totalCount": 2,
+  "artifactCaches": [
+    {
+      "scope": "refs/heads/main",
+      "cacheKey": "node-modules-v1",
+      "cacheVersion": "abc123",
+      "creationTime": "2024-01-15T10:30:00Z"
+    }
+  ]
+}
+```
+
+## Cache Scopes
+
+Caches are scoped to branches for isolation:
+
+```ruby
+scopes = [
+  runner.workflow_job&.dig("head_branch"),  # e.g., "refs/heads/feature"
+  repository.default_branch                  # e.g., "main"
+].compact.uniq
+```
+
+Scope priority:
+1. Current branch (head_branch from workflow_job)
+2. Default branch (usually `main` or `master`)
+
+<Info>
+Workflows can access caches from their own branch and the default branch, but not from other branches.
+</Info>
+
+## Cache Proxy
+
+Runners can use a local cache proxy for accelerated downloads:
+
+```bash
+echo "CUSTOM_ACTIONS_CACHE_URL=http://${VM_PRIVATE_IPV4}:51123/random_token/" | sudo tee -a /etc/environment
+```
+
+The proxy:
+- Runs on port 51123
+- Caches downloaded artifacts locally
+- Reduces latency for repeated downloads
+- Logs errors to `/var/log/cacheproxy.log`
+
+## Cache Cleanup
+
+### Manual Deletion
+
+Delete all cache entries for a repository:
+
+```ruby
+Prog::Github::DeleteCacheEntries.assemble(repository.id)
+```
+
+Implementation:
+
+```ruby
+class Prog::Github::DeleteCacheEntries < Prog::Base
+  subject_is :github_repository
+
+  def self.assemble(repository_id, initiated_at: Time.now)
+    Strand.create(
+      prog: "Github::DeleteCacheEntries",
+      label: "delete_entries",
+      stack: [{
+        "subject_id" => repository_id,
+        "initiated_at" => initiated_at.to_s
+      }]
+    )
+  end
+
+  label def delete_entries
+    if (cache_entry = next_entry)
+      cache_entry.destroy
+      nap 0
+    end
+
+    pop "all cache entries deleted"
+  end
+
+  def next_entry
+    initiated_at = Time.parse(frame["initiated_at"])
+    github_repository.cache_entries_dataset
+      .order(:created_at)
+      .first { created_at < initiated_at }
+  end
+end
+```
+
+<Note>
+Only cache entries created before the deletion was initiated are removed. This prevents race conditions with ongoing uploads.
+</Note>
+
+### Conditional Deletion
+
+Delete entries matching a condition:
+
+```ruby
+repository.cache_entries_dataset
+  .where(scope: "refs/heads/old-branch")
+  .destroy_where(Sequel.lit("created_at < ?", 30.days.ago))
+```
+
+The `destroy_where` method adds an additional WHERE clause:
+
+```ruby
+def destroy_where(cond)
+  all do |entry|
+    entry.destroy_where(cond)
+  end
+end
+
+def destroy_where(cond)
+  instance_filter(cond)
+  db.transaction(savepoint: true) do
+    destroy
+  end
+rescue Sequel::NoExistingObject
+  # DELETE modified no rows due to filter
+end
+```
+
+## Cleanup Lifecycle
+
+When a cache entry is destroyed:
+
+```ruby
+def after_destroy
+  super
+
+  bucket = repository.bucket_name
+  key = blob_key
+
+  # Abort incomplete multipart uploads
+  if committed_at.nil?
+    begin
+      repository.blob_storage_client.abort_multipart_upload(
+        bucket: bucket,
+        key: key,
+        upload_id: upload_id
+      )
+    rescue Aws::S3::Errors::NoSuchUpload
+    end
+  end
+
+  # Delete the blob
+  begin
+    repository.blob_storage_client.delete_object(bucket: bucket, key: key)
+  rescue Aws::S3::Errors::NoSuchKey, Aws::S3::Errors::Unauthorized
+    nil
+  end
+end
+```
+
+<Steps>
+  <Step title="Database deletion">
+    Remove the cache entry record from the database
+  </Step>
+  <Step title="Abort upload">
+    If the cache was never committed, abort the multipart upload
+  </Step>
+  <Step title="Delete blob">
+    Remove the cache blob from R2 storage
+  </Step>
+</Steps>
+
+## Storage Quotas
+
+```ruby
+def cache_storage_gib
+  [project.effective_quota_value("GithubRunnerCacheStorage"), premium_runner_enabled? ? 100 : 0].max
+end
+```
+
+Storage limits:
+- **Standard**: Based on project quota
+- **Premium**: Minimum 100 GB
+
+## Repository Blob Storage Cleanup
+
+When a repository is destroyed:
+
+```ruby
+def destroy_blob_storage
+  # Abort ongoing multipart uploads
+  blob_storage_client.list_multipart_uploads(bucket: bucket_name).uploads.each do |upload|
+    blob_storage_client.abort_multipart_upload(
+      bucket: bucket_name,
+      key: upload.key,
+      upload_id: upload.upload_id
+    )
+  end
+
+  # Delete bucket
+  admin_client.delete_bucket(bucket: bucket_name)
+
+  # Delete Cloudflare token
+  CloudflareClient.new(Config.github_cache_blob_storage_api_key).delete_token(access_key)
+  this.update(access_key: nil, secret_key: nil)
+end
+```
+
+## Using in Workflows
+
+### Basic Cache Usage
+
+```yaml
+steps:
+  - uses: actions/checkout@v4
+  
+  - name: Cache dependencies
+    uses: actions/cache@v3
+    with:
+      path: node_modules
+      key: ${{ runner.os }}-node-${{ hashFiles('**/package-lock.json') }}
+      restore-keys: |
+        ${{ runner.os }}-node-
+```
+
+### With Ubicloud Cache Proxy
+
+The cache proxy is automatically configured if enabled on the installation:
+
+```ruby
+if installation.cache_enabled
+  command << NetSsh.command(<<~COMMAND, private_ipv4: vm.private_ipv4)
+    echo "CUSTOM_ACTIONS_CACHE_URL=http://:private_ipv4:51123/random_token/" | sudo tee -a /etc/environment > /dev/null
+  COMMAND
+end
+```
+
+## Troubleshooting
+
+### Token Propagation Delays
+
+After creating a bucket and token, allow 1-3 seconds for propagation:
+
+```ruby
+retries = 0
+begin
+  upload_id = blob_storage_client.create_multipart_upload(bucket: bucket, key: blob_key).upload_id
+rescue Aws::S3::Errors::Unauthorized, Aws::S3::Errors::InternalError => ex
+  retries += 1
+  if retries < 3
+    sleep(1)
+    retry
+  else
+    fail CloverError.new(400, "InvalidRequest", "Could not authorize multipart upload")
+  end
+end
+```
+
+### Cache Not Found
+
+Check:
+1. **Scope matches**: Verify the branch scope
+2. **Version matches**: Ensure the version hash is identical
+3. **Cache committed**: Confirm `committed_at` is not null
+4. **Not expired**: Check `created_at` is recent
+
+### Upload Failures
+
+Monitor cache proxy logs:
+
+```bash
+sudo cat /var/log/cacheproxy.log
+```
+
+Common errors:
+- Backend 204/409 status codes (normal)
+- Authorization errors (token propagation)
+- Network timeouts

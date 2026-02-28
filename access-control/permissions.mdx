@@ -1,0 +1,634 @@
+---
+title: 'Permission System'
+description: 'Understanding and managing permissions in Ubicloud'
+---
+
+## Overview
+
+Ubicloud's permission system is built on Attribute-Based Access Control (ABAC), providing flexible, fine-grained control over who can perform which actions on which resources. The system uses access control entries (ACEs) to connect subjects, actions, and objects.
+
+## Permission Model
+
+Permissions are defined by access control entries:
+
+```ruby
+class AccessControlEntry < Sequel::Model
+  many_to_one :project, read_only: true
+  plugin ResourceMethods
+
+  # Schema:
+  # id         | UUID | PRIMARY KEY
+  # project_id | UUID | NOT NULL
+  # subject_id | UUID | NOT NULL    # Who
+  # action_id  | UUID |              # What (optional = all actions)
+  # object_id  | UUID |              # Which (optional = all objects)
+end
+```
+
+## Permission Components
+
+### Subjects (Who)
+
+Subjects represent entities performing actions:
+
+- **User Accounts**: Individual users
+- **API Keys**: Personal access tokens or inference keys
+- **Subject Tags**: Groups of users or keys
+
+Example:
+```ruby
+# Direct user permission
+AccessControlEntry.create(
+  project_id: project.id,
+  subject_id: account.id,
+  action_id: view_action.id,
+  object_id: vm.id
+)
+
+# Group permission via subject tag
+developers = SubjectTag.create(project_id: project.id, name: "developers")
+developers.add_members([user1.id, user2.id, api_key.id])
+
+AccessControlEntry.create(
+  project_id: project.id,
+  subject_id: developers.id,
+  action_id: edit_action.id,
+  object_id: project.id
+)
+```
+
+### Actions (What)
+
+Actions represent operations that can be performed:
+
+- **Built-in Action Types**: `view`, `create`, `edit`, `delete`, `update`
+- **Custom Action Tags**: Project-specific action groups
+- **Global Action Tags**: Actions available across all projects
+
+Example:
+```ruby
+# Using a built-in action type
+AccessControlEntry.create(
+  project_id: project.id,
+  subject_id: subject_tag.id,
+  action_id: ActionType::VIEW.id,
+  object_id: vm.id
+)
+
+# Using a custom action tag
+read_actions = ActionTag.create(project_id: project.id, name: "read-operations")
+read_actions.add_members([ActionType::VIEW.id, ActionType::LIST.id])
+
+AccessControlEntry.create(
+  project_id: project.id,
+  subject_id: subject_tag.id,
+  action_id: read_actions.id,
+  object_id: vm.id
+)
+
+# Grant all actions (action_id is nil)
+AccessControlEntry.create(
+  project_id: project.id,
+  subject_id: admin_tag.id,
+  action_id: nil,
+  object_id: project.id
+)
+```
+
+### Objects (Which)
+
+Objects represent resources that can be accessed:
+
+- **Direct Resources**: VMs, subnets, endpoints, etc.
+- **Object Tags**: Groups of resources
+- **The Project**: The project itself
+- **Meta Objects**: Tags themselves (for tag management)
+
+Example:
+```ruby
+# Direct resource access
+AccessControlEntry.create(
+  project_id: project.id,
+  subject_id: subject_tag.id,
+  action_id: view_action.id,
+  object_id: vm.id
+)
+
+# Group access via object tag
+production = ObjectTag.create(project_id: project.id, name: "production")
+production.add_members([prod_vm1.id, prod_vm2.id, prod_endpoint.id])
+
+AccessControlEntry.create(
+  project_id: project.id,
+  subject_id: ops_team.id,
+  action_id: view_action.id,
+  object_id: production.id
+)
+
+# Project-wide access
+AccessControlEntry.create(
+  project_id: project.id,
+  subject_id: subject_tag.id,
+  action_id: view_action.id,
+  object_id: project.id
+)
+
+# Grant all objects (object_id is nil)
+AccessControlEntry.create(
+  project_id: project.id,
+  subject_id: subject_tag.id,
+  action_id: view_action.id,
+  object_id: nil
+)
+```
+
+## Permission Wildcards
+
+Null values act as wildcards in ACEs:
+
+### All Actions
+
+```ruby
+AccessControlEntry.create(
+  project_id: project.id,
+  subject_id: subject_tag.id,
+  action_id: nil,              # Grant ALL actions
+  object_id: specific_vm.id
+)
+```
+
+Allows the subject to perform any action on the specified VM.
+
+### All Objects
+
+```ruby
+AccessControlEntry.create(
+  project_id: project.id,
+  subject_id: subject_tag.id,
+  action_id: view_action.id,
+  object_id: nil               # Grant access to ALL objects
+)
+```
+
+Allows the subject to view all objects in the project.
+
+### All Actions on All Objects
+
+```ruby
+AccessControlEntry.create(
+  project_id: project.id,
+  subject_id: admin_tag.id,
+  action_id: nil,              # Grant ALL actions
+  object_id: nil               # On ALL objects
+)
+```
+
+Grants complete access to everything in the project (equivalent to Admin role).
+
+<Note>
+The built-in "Admin" subject tag has this permission by default.
+</Note>
+
+## Admin Permissions
+
+Every project has an "Admin" subject tag with full permissions:
+
+```ruby
+def self.admin_tag?(id)
+  !where(id: id, name: "Admin").empty?
+end
+```
+
+Characteristics:
+- Cannot be deleted
+- Cannot be included in other tags
+- Automatically has all permissions
+- New project members are typically added here
+
+<Info>
+Add users to the Admin tag for full project access:
+```ruby
+admin_tag = SubjectTag.where(project_id: project.id, name: "Admin").first
+admin_tag.add_member(user.id)
+```
+</Info>
+
+## Permission Inheritance
+
+Permissions are inherited through tag hierarchies:
+
+```ruby
+# Create hierarchy
+all_engineers = SubjectTag.create(project_id: project.id, name: "engineers")
+senior_engineers = SubjectTag.create(project_id: project.id, name: "senior-engineers")
+
+all_engineers.add_member(senior_engineers.id)
+senior_engineers.add_members([senior_dev1.id, senior_dev2.id])
+
+# Grant permission to parent
+AccessControlEntry.create(
+  project_id: project.id,
+  subject_id: all_engineers.id,
+  action_id: view_action.id,
+  object_id: project.id
+)
+
+# senior_dev1 and senior_dev2 inherit the permission through:
+# senior_dev1 -> senior_engineers -> all_engineers -> permission
+```
+
+<Steps>
+  <Step title="Direct membership">
+    Check if the user is directly in the subject tag
+  </Step>
+  <Step title="Nested membership">
+    Traverse up the tag hierarchy using recursive queries
+  </Step>
+  <Step title="Permission match">
+    Check if any ancestor tag has an ACE matching the action and object
+  </Step>
+</Steps>
+
+## Checking Permissions
+
+The authorization system validates permissions before allowing operations:
+
+```ruby
+# From lib/authorization.rb
+authorize("Project:github", @project)
+```
+
+This checks if the current subject (user or API key) has permission to perform the action on the object.
+
+### Permission Resolution
+
+1. **Identity Resolution**: Determine the subject (user, API key)
+2. **Tag Expansion**: Find all subject tags containing the subject
+3. **ACE Lookup**: Find matching access control entries
+4. **Action Match**: Check if the action is allowed
+5. **Object Match**: Check if the object is accessible
+
+## Resource-Specific Permissions
+
+### VM Permissions
+
+```ruby
+# View VMs
+authorize("Vm:view", vm)
+
+# Create VMs
+authorize("Vm:create", project)
+
+# Delete specific VM
+authorize("Vm:delete", vm)
+```
+
+### Inference Endpoint Permissions
+
+```ruby
+# View endpoint
+authorize("InferenceEndpoint:view", inference_endpoint)
+
+# Create endpoint
+authorize("InferenceEndpoint:create", project)
+
+# Update replica count
+authorize("InferenceEndpoint:edit", inference_endpoint)
+
+# Delete endpoint
+authorize("InferenceEndpoint:delete", inference_endpoint)
+```
+
+### Private Subnet Permissions
+
+```ruby
+# View subnet
+authorize("PrivateSubnet:view", private_subnet)
+
+# Create subnet
+authorize("PrivateSubnet:create", project)
+
+# Edit firewall rules
+authorize("PrivateSubnet:edit", private_subnet)
+```
+
+### API Key Permissions
+
+```ruby
+# View API keys
+authorize("ApiKey:view", api_key)
+
+# Create new keys
+authorize("ApiKey:create", project)
+
+# Rotate key
+authorize("ApiKey:edit", api_key)
+
+# Delete key
+authorize("ApiKey:delete", api_key)
+```
+
+### GitHub Integration Permissions
+
+```ruby
+# Access GitHub integration
+authorize("Project:github", project)
+
+# View runners
+authorize("GithubRunner:view", runner)
+
+# Force terminate runner
+authorize("GithubRunner:delete", runner)
+
+# Delete cache entries
+authorize("GithubRepository:edit", repository)
+```
+
+## Common Permission Patterns
+
+### Read-Only Access
+
+```ruby
+# Create read-only subject tag
+read_only = SubjectTag.create(project_id: project.id, name: "read-only")
+read_only.add_members([user1.id, user2.id])
+
+# Grant view permission on all objects
+AccessControlEntry.create(
+  project_id: project.id,
+  subject_id: read_only.id,
+  action_id: view_action.id,
+  object_id: nil
+)
+```
+
+### Environment-Based Access
+
+```ruby
+# Create object tags for environments
+production = ObjectTag.create(project_id: project.id, name: "production")
+staging = ObjectTag.create(project_id: project.id, name: "staging")
+
+# Add resources to environments
+production.add_members([prod_vm1.id, prod_vm2.id])
+staging.add_members([staging_vm1.id, staging_vm2.id])
+
+# Create role-based subject tags
+devs = SubjectTag.create(project_id: project.id, name: "developers")
+ops = SubjectTag.create(project_id: project.id, name: "operations")
+
+# Devs can edit staging
+AccessControlEntry.create(
+  project_id: project.id,
+  subject_id: devs.id,
+  action_id: nil,
+  object_id: staging.id
+)
+
+# Ops can edit production
+AccessControlEntry.create(
+  project_id: project.id,
+  subject_id: ops.id,
+  action_id: nil,
+  object_id: production.id
+)
+```
+
+### Service Account Access
+
+```ruby
+# Create service account API key
+service_key = ApiKey.create_personal_access_token(
+  service_account,
+  project: project
+)
+
+# Create service account subject tag
+services = SubjectTag.create(project_id: project.id, name: "service-accounts")
+services.add_member(service_key.id)
+
+# Grant specific permissions
+AccessControlEntry.create(
+  project_id: project.id,
+  subject_id: services.id,
+  action_id: create_action.id,
+  object_id: vm_tag.id
+)
+```
+
+### Temporary Access
+
+```ruby
+# Create temporary subject tag
+temp_access = SubjectTag.create(project_id: project.id, name: "temp-contractor-2024-01")
+temp_access.add_member(contractor.id)
+
+# Grant limited permissions
+AccessControlEntry.create(
+  project_id: project.id,
+  subject_id: temp_access.id,
+  action_id: view_action.id,
+  object_id: specific_project_area.id
+)
+
+# Later: remove access by deleting the subject tag
+temp_access.destroy
+```
+
+## Meta-Permissions
+
+Control who can manage tags themselves using metatags:
+
+```ruby
+# Create object tag for sensitive resources
+sensitive = ObjectTag.create(project_id: project.id, name: "sensitive-resources")
+
+# Grant access to resources in the tag
+AccessControlEntry.create(
+  project_id: project.id,
+  subject_id: team_lead.id,
+  action_id: view_action.id,
+  object_id: sensitive.id
+)
+
+# Grant permission to manage the tag itself (add/remove resources)
+AccessControlEntry.create(
+  project_id: project.id,
+  subject_id: security_team.id,
+  action_id: edit_action.id,
+  object_id: sensitive.metatag_uuid  # Permission on the tag itself
+)
+```
+
+## Permission Validation
+
+ACEs are validated to ensure consistency:
+
+```ruby
+def validate
+  if project_id
+    {subject_id: subject_id, action_id: action_id, object_id: object_id}.each do |field, value|
+      next unless value
+
+      ubid = UBID.from_uuidish(value).to_s
+
+      model = case field
+      when :subject_id
+        SubjectTag
+      when :action_id
+        ActionTag
+      else
+        ObjectTag
+      end
+
+      object = ubid.start_with?("et") ? ApiKey.with_pk(value) : UBID.decode(ubid)
+      unless model.valid_member?(project_id, object)
+        errors.add(field, "is not related to this project")
+      end
+    end
+  end
+
+  super
+end
+```
+
+Validation ensures:
+- Subjects belong to the project
+- Actions are valid for the project
+- Objects are part of the project
+- Cross-project permissions are not created
+
+## Permission Auditing
+
+### List All Permissions for a Subject
+
+```ruby
+def permissions_for_subject(subject_id)
+  AccessControlEntry.where(subject_id: subject_id).all
+end
+```
+
+### List All Permissions on an Object
+
+```ruby
+def permissions_for_object(object_id)
+  AccessControlEntry.where(object_id: object_id).all
+end
+```
+
+### Find Who Has Access to a Resource
+
+```ruby
+def find_subjects_with_access(object_id, action_id = nil)
+  query = AccessControlEntry.where(
+    Sequel.|(object_id: object_id}, {object_id: nil})
+  )
+  
+  if action_id
+    query = query.where(
+      Sequel.|({action_id: action_id}, {action_id: nil})
+    )
+  end
+  
+  query.select_map(:subject_id).uniq
+end
+```
+
+## Best Practices
+
+### Principle of Least Privilege
+
+Grant only the minimum permissions required:
+
+```ruby
+# Good - specific action on specific object
+AccessControlEntry.create(
+  project_id: project.id,
+  subject_id: subject_tag.id,
+  action_id: view_action.id,
+  object_id: vm.id
+)
+
+# Avoid - wildcard permissions unless necessary
+AccessControlEntry.create(
+  project_id: project.id,
+  subject_id: subject_tag.id,
+  action_id: nil,
+  object_id: nil
+)
+```
+
+### Use Tags for Scalability
+
+Group related entities using tags:
+
+```ruby
+# Good - group management
+team = SubjectTag.create(project_id: project.id, name: "data-science-team")
+team.add_members([user1.id, user2.id, user3.id])
+
+ml_resources = ObjectTag.create(project_id: project.id, name: "ml-resources")
+ml_resources.add_members([endpoint1.id, endpoint2.id, vm1.id])
+
+AccessControlEntry.create(
+  project_id: project.id,
+  subject_id: team.id,
+  action_id: nil,
+  object_id: ml_resources.id
+)
+
+# Avoid - individual ACEs for each combination
+AccessControlEntry.create(project_id: project.id, subject_id: user1.id, object_id: endpoint1.id)
+AccessControlEntry.create(project_id: project.id, subject_id: user1.id, object_id: endpoint2.id)
+# ... many more entries
+```
+
+### Document Permission Structure
+
+Use descriptive tag names:
+
+```ruby
+# Good
+SubjectTag.create(project_id: project.id, name: "frontend-developers")
+ObjectTag.create(project_id: project.id, name: "production-web-servers")
+
+# Avoid
+SubjectTag.create(project_id: project.id, name: "team1")
+ObjectTag.create(project_id: project.id, name: "group-a")
+```
+
+### Regular Permission Audits
+
+Periodically review permissions:
+
+```ruby
+# Find unused subject tags
+SubjectTag.where(project_id: project.id).reject do |tag|
+  AccessControlEntry.where(subject_id: tag.id).any? ||
+  tag.member_ids.any?
+end
+
+# Find overly broad permissions
+AccessControlEntry.where(
+  project_id: project.id,
+  action_id: nil,
+  object_id: nil
+).exclude(subject_id: admin_tag.id)
+```
+
+### Cleanup on Resource Deletion
+
+ACEs are automatically cleaned up when resources are deleted:
+
+```ruby
+# When a VM is destroyed
+vm.destroy  # Also removes ACEs where object_id = vm.id
+
+# When a subject tag is destroyed
+subject_tag.destroy  # Removes ACEs and applied_subject_tag entries
+
+# When an object tag is destroyed
+object_tag.destroy  # Removes ACEs and applied_object_tag entries
+```
+
+No manual cleanup is required due to the `before_destroy` hooks.

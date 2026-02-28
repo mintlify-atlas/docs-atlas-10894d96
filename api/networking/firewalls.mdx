@@ -1,0 +1,186 @@
+---
+title: "Firewall Endpoints"
+description: "Manage firewalls and firewall rules"
+---
+
+## List Firewalls
+
+<CodeGroup>
+```bash cURL
+curl -X GET "https://api.ubicloud.com/project/{project_id}/location/{location}/firewall" \
+  -H "Authorization: Bearer $API_KEY"
+```
+</CodeGroup>
+
+### Path Parameters
+
+<ParamField path="project_id" type="string" required>
+  ID of the project
+</ParamField>
+
+<ParamField path="location" type="string" required>
+  The Ubicloud location/region
+</ParamField>
+
+### Response
+
+<ResponseField name="count" type="integer" required>
+  Total number of firewalls
+</ResponseField>
+
+<ResponseField name="items" type="array" required>
+  Array of firewall objects
+</ResponseField>
+
+## Get Firewall Details
+
+<CodeGroup>
+```bash cURL
+curl -X GET "https://api.ubicloud.com/project/{project_id}/location/{location}/firewall/{firewall_reference}" \
+  -H "Authorization: Bearer $API_KEY"
+```
+</CodeGroup>
+
+### Response
+
+<ResponseField name="id" type="string" required>
+  ID of the firewall
+  
+  **Pattern:** `^fw[0-9a-hj-km-np-tv-z]{24}$`
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  Name of the firewall
+</ResponseField>
+
+<ResponseField name="location" type="string" required>
+  Location of the firewall
+</ResponseField>
+
+<ResponseField name="description" type="string" required>
+  Description of the firewall
+</ResponseField>
+
+<ResponseField name="firewall_rules" type="array" required>
+  List of firewall rules
+</ResponseField>
+
+<ResponseField name="private_subnets" type="array" required>
+  List of private subnets
+</ResponseField>
+
+## Create Firewall
+
+<CodeGroup>
+```bash cURL
+curl -X POST "https://api.ubicloud.com/project/{project_id}/location/{location}/firewall/{firewall_reference}" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "description": "Production firewall"
+  }'
+```
+</CodeGroup>
+
+### Body Parameters
+
+<ParamField body="description" type="string">
+  Description of the firewall
+</ParamField>
+
+## Update Firewall
+
+<CodeGroup>
+```bash cURL
+curl -X PATCH "https://api.ubicloud.com/project/{project_id}/location/{location}/firewall/{firewall_reference}" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "description": "Updated production firewall"
+  }'
+```
+</CodeGroup>
+
+### Body Parameters
+
+<ParamField body="description" type="string" required>
+  New description for firewall
+</ParamField>
+
+## Delete Firewall
+
+<CodeGroup>
+```bash cURL
+curl -X DELETE "https://api.ubicloud.com/project/{project_id}/location/{location}/firewall/{firewall_reference}" \
+  -H "Authorization: Bearer $API_KEY"
+```
+</CodeGroup>
+
+Returns a `204 No Content` status code on successful deletion.
+
+## Create Firewall Rule
+
+<CodeGroup>
+```bash cURL
+curl -X POST "https://api.ubicloud.com/project/{project_id}/location/{location}/firewall/{firewall_reference}/firewall-rule" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "cidr": "192.168.1.0/24",
+    "port_range": "80-443",
+    "description": "Allow HTTP/HTTPS traffic"
+  }'
+```
+</CodeGroup>
+
+### Body Parameters
+
+<ParamField body="cidr" type="string" required>
+  CIDR or private subnet id or name to allow
+</ParamField>
+
+<ParamField body="port_range" type="string">
+  Port range to allow
+</ParamField>
+
+<ParamField body="description" type="string">
+  Description to use for the firewall rule
+</ParamField>
+
+## Attach Subnet to Firewall
+
+<CodeGroup>
+```bash cURL
+curl -X POST "https://api.ubicloud.com/project/{project_id}/location/{location}/firewall/{firewall_reference}/attach-subnet" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "private_subnet_id": "pskkmx0f2vke4h36nk9cm8v8q0"
+  }'
+```
+</CodeGroup>
+
+### Body Parameters
+
+<ParamField body="private_subnet_id" type="string" required>
+  Private subnet id to attach
+</ParamField>
+
+## Detach Subnet from Firewall
+
+<CodeGroup>
+```bash cURL
+curl -X POST "https://api.ubicloud.com/project/{project_id}/location/{location}/firewall/{firewall_reference}/detach-subnet" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "private_subnet_id": "pskkmx0f2vke4h36nk9cm8v8q0"
+  }'
+```
+</CodeGroup>
+
+### Body Parameters
+
+<ParamField body="private_subnet_id" type="string" required>
+  Private subnet id to detach
+</ParamField>

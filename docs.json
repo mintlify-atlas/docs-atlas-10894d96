@@ -1,122 +1,219 @@
 {
   "$schema": "https://mintlify.com/docs.json",
-  "theme": "mint",
-  "name": "Mint Starter Kit",
+  "name": "Ubicloud",
+  "theme": "aspen",
   "colors": {
-    "primary": "#16A34A",
-    "light": "#07C983",
-    "dark": "#15803D"
+    "primary": "#6366f1",
+    "light": "#818cf8",
+    "dark": "#4f46e5"
   },
-  "favicon": "/favicon.svg",
+  "navbar": {
+    "primary": {
+      "type": "github",
+      "href": "https://github.com/ubicloud/ubicloud"
+    }
+  },
+  "footer": {
+    "socials": {
+      "github": "https://github.com/ubicloud/ubicloud"
+    }
+  },
   "navigation": {
     "tabs": [
       {
-        "tab": "Guides",
+        "tab": "Documentation",
         "groups": [
           {
-            "group": "Getting started",
+            "group": "Get Started",
             "pages": [
-              "index",
+              "introduction",
               "quickstart",
-              "development"
+              "installation"
             ]
           },
           {
-            "group": "Customization",
+            "group": "Core Concepts",
             "pages": [
-              "essentials/settings",
-              "essentials/navigation"
+              "concepts/architecture",
+              "concepts/control-plane",
+              "concepts/projects",
+              "concepts/locations"
             ]
           },
           {
-            "group": "Writing content",
+            "group": "Compute",
             "pages": [
-              "essentials/markdown",
-              "essentials/code",
-              "essentials/images",
-              "essentials/reusable-snippets"
+              "compute/virtual-machines",
+              "compute/kubernetes",
+              "compute/ssh-keys"
             ]
           },
           {
-            "group": "AI tools",
+            "group": "Networking",
             "pages": [
-              "ai-tools/cursor",
-              "ai-tools/claude-code",
-              "ai-tools/windsurf"
+              "networking/private-subnets",
+              "networking/firewalls",
+              "networking/load-balancers",
+              "networking/ipv4-ipv6"
+            ]
+          },
+          {
+            "group": "Storage",
+            "pages": [
+              "storage/block-storage",
+              "storage/encryption"
+            ]
+          },
+          {
+            "group": "Databases",
+            "pages": [
+              "databases/managed-postgres",
+              "databases/backups",
+              "databases/read-replicas"
+            ]
+          },
+          {
+            "group": "AI & ML",
+            "pages": [
+              "ai/inference-endpoints",
+              "ai/api-keys"
+            ]
+          },
+          {
+            "group": "GitHub Integration",
+            "pages": [
+              "github/actions-runners",
+              "github/cache-management"
+            ]
+          },
+          {
+            "group": "Access Control",
+            "pages": [
+              "access-control/abac",
+              "access-control/api-keys",
+              "access-control/permissions"
+            ]
+          },
+          {
+            "group": "Self-Hosting",
+            "pages": [
+              "self-hosting/overview",
+              "self-hosting/cloudify-servers",
+              "self-hosting/providers"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/development-setup",
+              "guides/docker-deployment",
+              "guides/metrics-monitoring"
             ]
           }
         ]
       },
       {
-        "tab": "API reference",
+        "tab": "CLI Reference",
         "groups": [
           {
-            "group": "API documentation",
+            "group": "Overview",
             "pages": [
-              "api-reference/introduction"
+              "cli/overview",
+              "cli/installation",
+              "cli/authentication"
             ]
           },
           {
-            "group": "Endpoint examples",
+            "group": "Commands",
             "pages": [
-              "api-reference/endpoint/get",
-              "api-reference/endpoint/create",
-              "api-reference/endpoint/delete",
-              "api-reference/endpoint/webhook"
+              "cli/vm",
+              "cli/postgres",
+              "cli/kubernetes",
+              "cli/firewall",
+              "cli/load-balancer",
+              "cli/private-subnet",
+              "cli/ssh-key",
+              "cli/ai",
+              "cli/github"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Getting Started",
+            "pages": [
+              "api/overview",
+              "api/authentication",
+              "api/errors"
+            ]
+          },
+          {
+            "group": "Projects",
+            "pages": [
+              "api/projects/list",
+              "api/projects/create",
+              "api/projects/get",
+              "api/projects/delete"
+            ]
+          },
+          {
+            "group": "Virtual Machines",
+            "pages": [
+              "api/vm/list",
+              "api/vm/create",
+              "api/vm/get",
+              "api/vm/delete"
+            ]
+          },
+          {
+            "group": "Postgres",
+            "pages": [
+              "api/postgres/list",
+              "api/postgres/create",
+              "api/postgres/get",
+              "api/postgres/delete",
+              "api/postgres/firewall-rules",
+              "api/postgres/backups"
+            ]
+          },
+          {
+            "group": "Kubernetes",
+            "pages": [
+              "api/kubernetes/list",
+              "api/kubernetes/create",
+              "api/kubernetes/get",
+              "api/kubernetes/delete",
+              "api/kubernetes/kubeconfig"
+            ]
+          },
+          {
+            "group": "Networking",
+            "pages": [
+              "api/networking/firewalls",
+              "api/networking/load-balancers",
+              "api/networking/private-subnets"
+            ]
+          },
+          {
+            "group": "AI Inference",
+            "pages": [
+              "api/ai/api-keys",
+              "api/ai/endpoints"
+            ]
+          },
+          {
+            "group": "GitHub",
+            "pages": [
+              "api/github/installations",
+              "api/github/repositories",
+              "api/github/cache"
             ]
           }
         ]
       }
-    ],
-    "global": {
-      "anchors": [
-        {
-          "anchor": "Documentation",
-          "href": "https://mintlify.com/docs",
-          "icon": "book-open-cover"
-        },
-        {
-          "anchor": "Blog",
-          "href": "https://mintlify.com/blog",
-          "icon": "newspaper"
-        }
-      ]
-    }
-  },
-  "logo": {
-    "light": "/logo/light.svg",
-    "dark": "/logo/dark.svg"
-  },
-  "navbar": {
-    "links": [
-      {
-        "label": "Support",
-        "href": "mailto:hi@mintlify.com"
-      }
-    ],
-    "primary": {
-      "type": "button",
-      "label": "Dashboard",
-      "href": "https://dashboard.mintlify.com"
-    }
-  },
-  "contextual": {
-    "options": [
-     "copy",
-     "view",
-     "chatgpt",
-     "claude",
-     "perplexity",
-     "mcp",
-     "cursor",
-     "vscode"
-   ]
-  },
-  "footer": {
-    "socials": {
-      "x": "https://x.com/mintlify",
-      "github": "https://github.com/mintlify",
-      "linkedin": "https://linkedin.com/company/mintlify"
-    }
+    ]
   }
 }
