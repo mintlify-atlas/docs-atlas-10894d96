@@ -1,0 +1,492 @@
+---
+title: Quickstart
+description: Create your first VM on Ubicloud in minutes
+icon: rocket
+---
+
+Get up and running with Ubicloud by creating your first virtual machine. This guide will take you from zero to a running VM in just a few minutes.
+
+## Choose Your Path
+
+<Tabs>
+  <Tab title="Managed Console">
+    The fastest way to get started - no CLI installation required.
+  </Tab>
+  <Tab title="CLI">
+    Automate and manage resources from your terminal.
+  </Tab>
+</Tabs>
+
+## Prerequisites
+
+<Tabs>
+  <Tab title="Managed Console">
+    - A Ubicloud account at [console.ubicloud.com](https://console.ubicloud.com)
+    - An SSH public key (generate with `ssh-keygen` if you don't have one)
+  </Tab>
+  <Tab title="CLI">
+    - A Ubicloud account at [console.ubicloud.com](https://console.ubicloud.com)
+    - An SSH public key (generate with `ssh-keygen` if you don't have one)
+    - The `ubi` CLI tool ([installation guide](/cli/installation))
+    - A personal access token ([authentication guide](/cli/authentication))
+  </Tab>
+</Tabs>
+
+<Note>
+If you don't have an SSH key pair, generate one:
+```bash
+ssh-keygen -t ed25519 -C "your-email@example.com"
+```
+This creates `~/.ssh/id_ed25519` (private key) and `~/.ssh/id_ed25519.pub` (public key).
+</Note>
+
+## Create Your First VM
+
+<Tabs>
+  <Tab title="Managed Console">
+    <Steps>
+      <Step title="Sign in to Ubicloud">
+        Navigate to [console.ubicloud.com](https://console.ubicloud.com) and log in to your account.
+      </Step>
+
+      <Step title="Navigate to Virtual Machines">
+        From the dashboard, click **Virtual Machines** in the sidebar, then click **Create VM**.
+      </Step>
+
+      <Step title="Configure your VM">
+        Fill in the VM details:
+        
+        - **Name**: `my-first-vm`
+        - **Location**: Choose a region (e.g., `hetzner-fsn1` for Germany, `leaseweb-wdc02` for US)
+        - **Size**: `standard-2` (2 vCPUs, 8 GB RAM)
+        - **Boot Image**: `ubuntu-noble` (Ubuntu 24.04 LTS)
+        - **Storage**: `40` GB
+        - **SSH Public Key**: Paste your public key from `~/.ssh/id_ed25519.pub`
+      </Step>
+
+      <Step title="Create the VM">
+        Click **Create Virtual Machine**. The VM will be provisioned in 1-2 minutes.
+      </Step>
+
+      <Step title="Get connection details">
+        Once the VM is running, you'll see the IPv6 address (and IPv4 if enabled). Copy the connection command or note the IP address.
+      </Step>
+    </Steps>
+  </Tab>
+
+  <Tab title="CLI">
+    <Steps>
+      <Step title="Set up authentication">
+        Export your personal access token:
+        
+        ```bash
+        export UBI_TOKEN="your-token-here"
+        ```
+        
+        Get your token from [console.ubicloud.com](https://console.ubicloud.com) under **Settings** → **Access Tokens**.
+      </Step>
+
+      <Step title="Create a VM with default settings">
+        Create a VM with your SSH public key:
+        
+        ```bash
+        ubi vm hetzner-fsn1/my-first-vm create "$(cat ~/.ssh/id_ed25519.pub)"
+        ```
+        
+        This creates a VM with:
+        - **Location**: `hetzner-fsn1` (Germany)
+        - **Size**: `standard-2` (default - 2 vCPUs, 8 GB RAM)
+        - **Boot Image**: `ubuntu-noble` (default - Ubuntu 24.04 LTS)
+        - **Storage**: `40` GB (default for standard-2)
+        - **IPv6**: Enabled by default
+        - **IPv4**: Disabled (use `--ipv4` to enable)
+      </Step>
+
+      <Step title="Wait for VM to be ready">
+        The CLI will respond with:
+        
+        ```
+        VM created with id: vm123abc...
+        ```
+        
+        Wait 1-2 minutes for the VM to provision and start.
+      </Step>
+
+      <Step title="Check VM status">
+        View your VM details:
+        
+        ```bash
+        ubi vm hetzner-fsn1/my-first-vm show
+        ```
+        
+        This displays the VM's IP addresses, state, and configuration.
+      </Step>
+    </Steps>
+  </Tab>
+</Tabs>
+
+## Connect to Your VM
+
+Once your VM is running, connect via SSH:
+
+<Tabs>
+  <Tab title="Using CLI">
+    The CLI provides a convenient SSH wrapper:
+    
+    ```bash
+    ubi vm hetzner-fsn1/my-first-vm ssh
+    ```
+    
+    This automatically connects using the correct username and IP address.
+  </Tab>
+
+  <Tab title="Using SSH directly">
+    Connect with standard SSH:
+    
+    ```bash
+    ssh ubi@<vm-ipv6-address>
+    ```
+    
+    Or with IPv4 (if enabled):
+    
+    ```bash
+    ssh ubi@<vm-ipv4-address>
+    ```
+    
+    The default username is `ubi` unless you specified a custom `--unix-user`.
+  </Tab>
+</Tabs>
+
+<Note>
+If you have IPv6 connectivity issues, you can create a VM with IPv4 enabled:
+
+**Console**: Check the "Enable IPv4" option
+
+**CLI**: Add the flag (note: no `--ipv4-only` flag exists, IPv4 is controlled by NOT using `--ipv6-only`):
+```bash
+ubi vm hetzner-fsn1/my-vm create "$(cat ~/.ssh/id_ed25519.pub)"
+```
+
+By default, both IPv4 and IPv6 are enabled. Use `--ipv6-only` to disable IPv4.
+</Note>
+
+## Customization Options
+
+### Available Locations
+
+Choose a location based on your geographic needs:
+
+| Location | Region | Provider |
+|----------|--------|----------|
+| `hetzner-fsn1` | Germany (Falkenstein) | Hetzner |
+| `hetzner-hel1` | Finland (Helsinki) | Hetzner |
+| `leaseweb-wdc02` | US (Washington DC) | Leaseweb |
+
+### VM Sizes
+
+Pick a size that matches your workload:
+
+<Tabs>
+  <Tab title="Standard (Dedicated CPU)">
+    Full dedicated CPU allocation:
+    
+    | Size | vCPUs | RAM | Storage Options |
+    |------|-------|-----|-----------------|
+    | `standard-2` | 2 | 8 GB | 40 GB, 80 GB |
+    | `standard-4` | 4 | 16 GB | 80 GB, 160 GB |
+    | `standard-8` | 8 | 32 GB | 160 GB, 320 GB |
+    | `standard-16` | 16 | 64 GB | 320 GB, 640 GB |
+    | `standard-30` | 30 | 120 GB | 600 GB, 1200 GB |
+    | `standard-60` | 60 | 240 GB | 1200 GB, 2400 GB |
+  </Tab>
+
+  <Tab title="Burstable (Shared CPU)">
+    Cost-effective with CPU bursting:
+    
+    | Size | vCPUs | RAM | Storage Options | CPU Baseline | I/O Limit |
+    |------|-------|-----|-----------------|--------------|-----------|
+    | `burstable-1` | 1 | 2 GB | 10 GB, 20 GB | 50% | 50 MB/s |
+    | `burstable-2` | 2 | 4 GB | 20 GB, 40 GB | 50% | 100 MB/s |
+    
+    Burstable VMs can burst to 100% CPU when available.
+  </Tab>
+</Tabs>
+
+### Boot Images
+
+Select your preferred operating system:
+
+| Image Name | OS | Version |
+|------------|----|---------| 
+| `ubuntu-noble` | Ubuntu (default) | 24.04 LTS |
+| `ubuntu-jammy` | Ubuntu | 22.04 LTS |
+| `debian-12` | Debian | 12 |
+| `almalinux-9` | AlmaLinux | 9 |
+| `gpu-ubuntu-noble` | Ubuntu (GPU) | 24.04 LTS |
+
+## Common Tasks
+
+### Create a Custom VM
+
+<CodeGroup>
+```bash Larger VM with more storage
+ubi vm hetzner-fsn1/web-server create \
+  --size=standard-8 \
+  --storage-size=320 \
+  --boot-image=ubuntu-noble \
+  "$(cat ~/.ssh/id_ed25519.pub)"
+```
+
+```bash Small development VM
+ubi vm hetzner-fsn1/dev-box create \
+  --size=burstable-2 \
+  --storage-size=20 \
+  "$(cat ~/.ssh/id_ed25519.pub)"
+```
+
+```bash VM with Debian
+ubi vm leaseweb-wdc02/debian-server create \
+  --size=standard-4 \
+  --boot-image=debian-12 \
+  "$(cat ~/.ssh/id_ed25519.pub)"
+```
+
+```bash IPv6-only VM (no IPv4)
+ubi vm hetzner-fsn1/ipv6-vm create \
+  --ipv6-only \
+  --size=standard-2 \
+  "$(cat ~/.ssh/id_ed25519.pub)"
+```
+</CodeGroup>
+
+### Use a Registered SSH Key
+
+Instead of passing the public key content each time, register it once:
+
+<Steps>
+  <Step title="Register your SSH key">
+    ```bash
+    ubi sk my-laptop-key create "$(cat ~/.ssh/id_ed25519.pub)"
+    ```
+    
+    Response: `SSH public key registered with id: sk123abc...`
+  </Step>
+
+  <Step title="List registered keys">
+    ```bash
+    ubi sk list
+    ```
+  </Step>
+
+  <Step title="Create VMs with the key name">
+    ```bash
+    ubi vm hetzner-fsn1/new-vm create my-laptop-key
+    ```
+    
+    Much simpler than pasting the full public key!
+  </Step>
+</Steps>
+
+### Run an Init Script
+
+Automate VM setup with an initialization script:
+
+```bash
+ubi vm hetzner-fsn1/web-server create \
+  --init-script="$(cat <<'EOF'
+#!/bin/bash
+apt-get update
+apt-get install -y nginx
+systemctl enable nginx
+systemctl start nginx
+echo "Hello from Ubicloud!" > /var/www/html/index.html
+EOF
+)" \
+  "$(cat ~/.ssh/id_ed25519.pub)"
+```
+
+The init script runs during VM initialization via cloud-init.
+
+### Manage Your VMs
+
+<CodeGroup>
+```bash List all VMs
+ubi vm list
+```
+
+```bash View VM details
+ubi vm hetzner-fsn1/my-first-vm show
+```
+
+```bash View specific fields
+ubi vm hetzner-fsn1/my-first-vm show \
+  --fields=name,state,ip4,ip6,size
+```
+
+```bash Restart a VM
+ubi vm hetzner-fsn1/my-first-vm restart
+```
+
+```bash Rename a VM
+ubi vm hetzner-fsn1/my-first-vm rename \
+  --name=production-api
+```
+
+```bash Delete a VM
+ubi vm hetzner-fsn1/my-first-vm destroy
+```
+</CodeGroup>
+
+### File Transfer
+
+Use the CLI for easy file transfers:
+
+<CodeGroup>
+```bash Copy file to VM
+ubi vm hetzner-fsn1/my-first-vm scp \
+  local-file.txt remote-path/
+```
+
+```bash Copy file from VM
+ubi vm hetzner-fsn1/my-first-vm scp \
+  :remote-file.txt local-path/
+```
+
+```bash Copy directory to VM
+ubi vm hetzner-fsn1/my-first-vm scp \
+  -r local-directory/ remote-path/
+```
+
+```bash Interactive SFTP
+ubi vm hetzner-fsn1/my-first-vm sftp
+```
+</CodeGroup>
+
+### SSH with Custom Options
+
+Pass SSH options through the CLI:
+
+<CodeGroup>
+```bash Run remote command
+ubi vm hetzner-fsn1/my-first-vm ssh -- \
+  uname -a
+```
+
+```bash SSH with port forwarding
+ubi vm hetzner-fsn1/my-first-vm ssh \
+  -L 8080:localhost:80 --
+```
+
+```bash Disable host key checking (dev only)
+ubi vm hetzner-fsn1/my-first-vm ssh \
+  -o StrictHostKeyChecking=no --
+```
+</CodeGroup>
+
+## Next Steps
+
+Now that you have a running VM, explore more features:
+
+<CardGroup cols={2}>
+  <Card title="Virtual Machines" icon="server" href="/compute/virtual-machines">
+    Deep dive into VM features, sizes, and management
+  </Card>
+  <Card title="Private Subnets" icon="network-wired" href="/networking/private-subnets">
+    Create isolated private networks for your VMs
+  </Card>
+  <Card title="Firewalls" icon="shield" href="/networking/firewalls">
+    Secure your VMs with firewall rules
+  </Card>
+  <Card title="CLI Reference" icon="terminal" href="/cli/vm">
+    Complete CLI command reference
+  </Card>
+  <Card title="Managed Postgres" icon="database" href="/databases/managed-postgres">
+    Add a managed PostgreSQL database
+  </Card>
+  <Card title="SSH Keys" icon="key" href="/compute/ssh-keys">
+    Manage SSH keys across your VMs
+  </Card>
+</CardGroup>
+
+## Troubleshooting
+
+### Authentication Issues
+
+**Problem**: `Personal access token must be provided in UBI_TOKEN env variable`
+
+**Solution**: 
+```bash
+export UBI_TOKEN="your-token-here"
+echo $UBI_TOKEN  # Verify it's set
+```
+
+### Connection Issues
+
+**Problem**: Cannot SSH to VM
+
+**Solutions**:
+- Verify VM is in "running" state: `ubi vm hetzner-fsn1/my-vm show --fields=state`
+- Check you're using the correct SSH key (same one used during creation)
+- For IPv6 VMs, ensure your network supports IPv6 or create VM without `--ipv6-only`
+- Check firewall rules allow SSH (port 22)
+
+### VM Creation Fails
+
+**Problem**: VM stuck in "waiting for capacity"
+
+**Solutions**:
+- Wait 15 minutes for capacity to become available
+- Try a different location: `hetzner-hel1` instead of `hetzner-fsn1`
+- Try a smaller VM size: `standard-2` instead of `standard-8`
+
+**Problem**: Invalid SSH key error
+
+**Solution**: Verify your public key format:
+```bash
+cat ~/.ssh/id_ed25519.pub
+# Should look like: ssh-ed25519 AAAAC3Nza... your-email@example.com
+```
+
+### CLI Issues
+
+**Problem**: `command not found: ubi`
+
+**Solution**: Verify CLI installation:
+```bash
+which ubi
+# If empty, reinstall following /cli/installation
+```
+
+## Tips for Success
+
+<AccordionGroup>
+  <Accordion title="Choose the right location">
+    Select a location close to your users for lower latency:
+    - **Europe**: `hetzner-fsn1` or `hetzner-hel1`
+    - **US**: `leaseweb-wdc02`
+  </Accordion>
+
+  <Accordion title="Start small, scale up">
+    Begin with `standard-2` or `burstable-1`, then resize as needed. Ubicloud makes it easy to create new VMs when you need more capacity.
+  </Accordion>
+
+  <Accordion title="Use IPv6 by default">
+    IPv6-only VMs are more cost-effective. Only enable IPv4 if you have legacy systems that require it.
+  </Accordion>
+
+  <Accordion title="Register SSH keys">
+    Register frequently-used SSH keys with `ubi sk create` to simplify VM creation and avoid pasting long key strings.
+  </Accordion>
+
+  <Accordion title="Automate with init scripts">
+    Use `--init-script` to automate software installation and configuration during VM creation.
+  </Accordion>
+
+  <Accordion title="Organize with private subnets">
+    Group related VMs in private subnets for better network isolation and security.
+  </Accordion>
+</AccordionGroup>
+
+<Note>
+**Need help?** Join the [Ubicloud Community Forum](https://github.com/ubicloud/ubicloud/discussions) or explore the [source code on GitHub](https://github.com/ubicloud/ubicloud).
+</Note>
